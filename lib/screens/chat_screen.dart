@@ -32,6 +32,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   final FocusNode _focusNode = FocusNode();
 
   bool _isSending = false;
+  String? _lastReadMessageId;
 
   final String _currentUserId =
       FirebaseAuth.instance.currentUser?.uid ?? '';
@@ -43,12 +44,6 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       .collection('chats');
 
   @override
-  void initState() {
-    super.initState();
-    _markMessagesAsRead();
-  }
-
-  @override
   void dispose() {
     _textController.dispose();
     _scrollController.dispose();
@@ -57,6 +52,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _markMessagesAsRead() async {
+    if (_currentUserId.isEmpty) return;
     try {
       await FirebaseFirestore.instance
           .collection('matches')
@@ -64,15 +60,22 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           .set({
         'lastSeen_$_currentUserId': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('No se pudo actualizar la lectura del chat: $error');
+    }
   }
 
   Future<void> _sendMessage() async {
     final text = _textController.text.trim();
     if (text.isEmpty || _isSending) return;
+    if (_currentUserId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Inicia sesión para enviar mensajes.')),
+      );
+      return;
+    }
 
     setState(() => _isSending = true);
-    _textController.clear();
 
     try {
       final batch = FirebaseFirestore.instance.batch();
@@ -112,6 +115,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           SetOptions(merge: true));
 
       await batch.commit();
+      if (_textController.text.trim() == text) {
+        _textController.clear();
+      }
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scrollController.hasClients) {
@@ -631,11 +637,26 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           );
         }
 
+        if (snapshot.hasError) {
+          return const Center(
+            child: Text('No se pudieron cargar los mensajes.'),
+          );
+        }
+
         if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
           return _buildEmptyChat();
         }
 
         final docs = snapshot.data!.docs;
+        final latest = docs.last;
+        final latestData = latest.data() as Map<String, dynamic>;
+        if (latestData['senderId'] != _currentUserId &&
+            latest.id != _lastReadMessageId) {
+          _lastReadMessageId = latest.id;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _markMessagesAsRead();
+          });
+        }
 
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_scrollController.hasClients) {

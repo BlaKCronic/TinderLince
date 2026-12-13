@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'feed_screen.dart';
 import 'home_screen.dart';
 import 'matches_screen.dart';
 import 'profile_screen.dart';
@@ -20,6 +21,7 @@ class _MainNavScreenState extends State<MainNavScreen> {
       FirebaseAuth.instance.currentUser?.uid ?? '';
 
   final List<Widget> _screens = const [
+    FeedScreen(),
     HomeScreen(),
     MatchesScreen(),
     ProfileScreen(),
@@ -100,19 +102,25 @@ class _MainNavScreenState extends State<MainNavScreen> {
                 children: [
                   _navItem(
                     index: 0,
-                    activeIcon: Icons.home_rounded,
-                    inactiveIcon: Icons.home_outlined,
-                    label: 'Inicio',
+                    activeIcon: Icons.dynamic_feed_rounded,
+                    inactiveIcon: Icons.dynamic_feed_outlined,
+                    label: 'Feed',
                   ),
                   _navItem(
                     index: 1,
+                    activeIcon: Icons.home_rounded,
+                    inactiveIcon: Icons.home_outlined,
+                    label: 'Explorar',
+                  ),
+                  _navItem(
+                    index: 2,
                     activeIcon: Icons.chat_bubble_rounded,
                     inactiveIcon: Icons.chat_bubble_outline_rounded,
                     label: 'Matches',
                     badgeCount: unreadCount,
                   ),
                   _navItem(
-                    index: 2,
+                    index: 3,
                     activeIcon: Icons.person_rounded,
                     inactiveIcon: Icons.person_outline_rounded,
                     label: 'Perfil',
@@ -139,7 +147,7 @@ class _MainNavScreenState extends State<MainNavScreen> {
       onTap: () => setState(() => _selectedIndex = index),
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 80,
+        width: 72,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [

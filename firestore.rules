@@ -2,29 +2,321 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
 
-    match /intereses/{interesId} {
-      allow read: if request.auth != null;
-      allow write: if false;
+    function validMatchUsers(matchId, users) {
+      return signedIn()
+        && users is list
+        && users.size() == 2
+        && users[0] is string
+        && users[1] is string
+        && users[0] != users[1]
+        && request.auth.uid in users
+        && (
+          matchId == users[0] + '_' + users[1]
+          || matchId == users[1] + '_' + users[0]
+        );
+    }
+
+    function hasReciprocalLikes(users) {
+      return exists(
+          /databases/$(database)/documents/likes/$(users[0] + '_' + users[1])
+        )
+        && exists(
+          /databases/$(database)/documents/likes/$(users[1] + '_' + users[0])
+        );
+    }
+
+    function isMatchParticipant(matchId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/matches/$(matchId))
+        && request.auth.uid in get(
+          /databases/$(database)/documents/matches/$(matchId)
+        ).data.users;
+    }
+
+    function validMatchUpdate(matchId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let ownReadField = 'lastSeen_' + request.auth.uid;
+      let messageFields = [
+        'lastMessage',
+        'lastMessageTime',
+        'lastMessageSender'
+      ];
+
+      return isMatchParticipant(matchId)
+        && request.resource.data.users == resource.data.users
+        && changed.hasOnly([
+          'timestamp',
+          'lastMessage',
+          'lastMessageTime',
+          'lastMessageSender',
+          ownReadField
+        ])
+        && (
+          !changed.hasAny(['timestamp'])
+          || (
+            request.resource.data.timestamp == request.time
+            && hasReciprocalLikes(resource.data.users)
+          )
+        )
+        && (
+          !changed.hasAny(messageFields)
+          || (
+            request.resource.data.lastMessage is string
+            && request.resource.data.lastMessageTime == request.time
+            && request.resource.data.lastMessageSender == request.auth.uid
+          )
+        )
+        && (
+          !changed.hasAny([ownReadField])
+          || request.resource.data[ownReadField] == request.time
+        );
     }
 
     match /usuario/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-      match /{document=**} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if signedIn();
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'nombre',
+          'apellido',
+          'fecha_registro',
+          'ultima_conexion',
+          'activo',
+          'fotos',
+          'intereses',
+          'genero',
+          'biografia',
+          'carrera',
+          'edad',
+          'foto_perfil'
+        ]);
+      allow update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'nombre',
+          'apellido',
+          'biografia',
+          'carrera',
+          'edad',
+          'genero',
+          'foto_perfil',
+          'intereses',
+          'ultima_actualizacion',
+          'ultima_conexion',
+          'lastLikesSeen'
+        ]);
+      allow delete: if false;
+    }
+
+    match /intereses/{interesId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /likes/{likeId} {
+      allow get: if signedIn()
+        && (
+          likeId.matches('^' + request.auth.uid + '_.*$')
+          || likeId.matches('^.*_' + request.auth.uid + '$')
+        );
+      allow list: if signedIn()
+        && (
+          resource.data.from == request.auth.uid
+          || resource.data.to == request.auth.uid
+        );
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'from',
+          'to',
+          'timestamp'
+        ])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string
+        && request.resource.data.to != request.auth.uid
+        && likeId == request.resource.data.from + '_' + request.resource.data.to
+        && request.resource.data.timestamp == request.time;
+      allow update: if signedIn()
+        && resource.data.from == request.auth.uid
+        && request.resource.data.from == resource.data.from
+        && request.resource.data.to == resource.data.to
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['timestamp'])
+        && request.resource.data.timestamp == request.time;
+      allow delete: if signedIn()
+        && (
+          resource.data.from == request.auth.uid
+          || resource.data.to == request.auth.uid
+        );
+    }
+
+    match /pasados/{passId} {
+        allow read: if signedIn()
+          && resource.data.from == request.auth.uid;
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly([
+            'from',
+            'to',
+            'timestamp'
+          ])
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.to is string
+          && request.resource.data.to != request.auth.uid
+          && passId == request.resource.data.from + '_' + request.resource.data.to
+          && request.resource.data.timestamp == request.time;
+        allow update: if signedIn()
+          && resource.data.from == request.auth.uid
+          && request.resource.data.from == resource.data.from
+          && request.resource.data.to == resource.data.to
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['timestamp'])
+          && request.resource.data.timestamp == request.time;
+        allow delete: if signedIn()
+          && resource.data.from == request.auth.uid;
+    }
+
+    match /matches/{matchId} {
+      allow read: if signedIn()
+        && request.auth.uid in resource.data.users;
+      allow create: if validMatchUsers(matchId, request.resource.data.users)
+        && hasReciprocalLikes(request.resource.data.users)
+        && request.resource.data.keys().hasOnly([
+          'users',
+          'timestamp',
+          'lastMessage',
+          'lastMessageTime',
+          'lastMessageSender'
+        ])
+        && request.resource.data.timestamp == request.time;
+      allow update: if validMatchUpdate(matchId);
+      allow delete: if signedIn()
+        && request.auth.uid in resource.data.users;
+    }
+
+    match /mensajes/{matchId} {
+      allow read: if isMatchParticipant(matchId);
+      allow create, update: if isMatchParticipant(matchId)
+        && request.resource.data.users == get(
+          /databases/$(database)/documents/matches/$(matchId)
+        ).data.users
+        && request.resource.data.keys().hasOnly([
+          'users',
+          'mensaje',
+          'updatedAt'
+        ])
+        && request.resource.data.mensaje is string
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn()
+        && request.auth.uid in resource.data.users;
+
+      match /chats/{chatId} {
+        allow read: if isMatchParticipant(matchId);
+        allow create: if isMatchParticipant(matchId)
+          && request.resource.data.keys().hasOnly([
+            'texto',
+            'senderId',
+            'timestamp',
+            'leido'
+          ])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.texto is string
+          && request.resource.data.timestamp == request.time
+          && request.resource.data.leido == false;
+        allow update: if false;
+        allow delete: if signedIn()
+          && (
+            isMatchParticipant(matchId)
+            || (
+              exists(/databases/$(database)/documents/mensajes/$(matchId))
+              && request.auth.uid in get(
+                /databases/$(database)/documents/mensajes/$(matchId)
+              ).data.users
+            )
+          );
       }
     }
 
     match /bloqueos/{bloqueoId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
-                    && request.auth.uid == request.resource.data.from;
-      allow delete: if request.auth != null
-                    && resource.data.from == request.auth.uid;
+      allow read: if signedIn()
+        && (
+          resource.data.from == request.auth.uid
+          || resource.data.to == request.auth.uid
+        );
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'from',
+          'to',
+          'timestamp'
+        ])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string
+        && request.resource.data.to != request.auth.uid
+        && bloqueoId == request.resource.data.from + '_' + request.resource.data.to
+        && request.resource.data.timestamp == request.time;
+      allow update: if false;
+      allow delete: if signedIn()
+        && resource.data.from == request.auth.uid;
     }
 
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+    match /reportes/{reporteId} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'reportador_id',
+          'reportado_id',
+          'matchId',
+          'motivo',
+          'descripcion',
+          'fecha',
+          'estado',
+          'incluye_bloqueo'
+        ])
+        && request.resource.data.reportador_id == request.auth.uid
+        && request.resource.data.reportado_id is string
+        && request.resource.data.reportado_id != request.auth.uid
+        && request.resource.data.motivo is string
+        && request.resource.data.descripcion is string
+        && request.resource.data.fecha == request.time
+        && request.resource.data.estado == 'pendiente'
+        && request.resource.data.incluye_bloqueo is bool;
+      allow read, update, delete: if false;
+    }
+
+    match /publicaciones/{publicationId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'autorId',
+          'texto',
+          'imagenUrl',
+          'creadoEn'
+        ])
+        && request.resource.data.keys().hasAll([
+          'autorId',
+          'texto',
+          'imagenUrl',
+          'creadoEn'
+        ])
+        && request.resource.data.autorId == request.auth.uid
+        && request.resource.data.texto is string
+        && request.resource.data.texto.size() <= 500
+        && (
+          request.resource.data.texto.size() > 0
+          || request.resource.data.imagenUrl is string
+        )
+        && (
+          request.resource.data.imagenUrl == null
+          || (
+            request.resource.data.imagenUrl is string
+            && request.resource.data.imagenUrl.size() <= 2048
+          )
+        )
+        && request.resource.data.creadoEn == request.time;
+      allow update: if false;
+      allow delete: if signedIn()
+        && resource.data.autorId == request.auth.uid;
     }
   }
 }

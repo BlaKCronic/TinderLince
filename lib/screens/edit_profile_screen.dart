@@ -4,9 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:cloudinary_public/cloudinary_public.dart';
 
 import 'main_nav_screen.dart';
+import '../services/cloudinary_upload_service.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -134,26 +134,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   Future<void> _saveChanges() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _isSaving = true);
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Inicia sesión para guardar tu perfil.')),
+      );
+      return;
+    }
+    setState(() => _isSaving = true);
 
     try {
       String? finalUrl = _currentImageUrl;
 
       if (_imageFile != null) {
-        final cloudinary = CloudinaryPublic(
-          'dl8rz3aqk',
-          'perfiles_preset',
-          cache: false,
-        );
-        CloudinaryResponse response = await cloudinary.uploadFile(
-          CloudinaryFile.fromFile(
-            _imageFile!.path,
-            resourceType: CloudinaryResourceType.Image,
-          ),
-        );
-        finalUrl = response.secureUrl;
+        finalUrl = await CloudinaryUploadService.uploadImage(_imageFile!);
       }
 
       final edadStr = _edadController.text.trim();

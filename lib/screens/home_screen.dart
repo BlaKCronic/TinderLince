@@ -17,39 +17,46 @@ Future<String?> sendLikeAndMaybeMatch({
   required String toUserId,
 }) async {
   if (fromUserId.isEmpty || toUserId.isEmpty || fromUserId == toUserId) {
-    return null;
+    throw ArgumentError('Los usuarios del like no son válidos.');
   }
-  try {
-    final docId = '${fromUserId}_$toUserId';
-    await FirebaseFirestore.instance.collection('likes').doc(docId).set({
-      'from': fromUserId,
-      'to': toUserId,
-      'timestamp': FieldValue.serverTimestamp(),
-    });
+  final firestore = FirebaseFirestore.instance;
+  final likeId = '${fromUserId}_$toUserId';
+  await firestore.collection('likes').doc(likeId).set({
+    'from': fromUserId,
+    'to': toUserId,
+    'timestamp': FieldValue.serverTimestamp(),
+  });
 
-    final reverseDocId = '${toUserId}_$fromUserId';
-    final reverseDoc = await FirebaseFirestore.instance
-        .collection('likes')
-        .doc(reverseDocId)
-        .get();
+  final reverseLike = await firestore
+      .collection('likes')
+      .doc('${toUserId}_$fromUserId')
+      .get();
+  if (!reverseLike.exists) return null;
 
-    if (reverseDoc.exists) {
-      final ids = [fromUserId, toUserId]..sort();
-      final matchId = '${ids[0]}_${ids[1]}';
-      await FirebaseFirestore.instance.collection('matches').doc(matchId).set({
-        'users': ids,
-        'timestamp': FieldValue.serverTimestamp(),
-        'lastMessage': null,
-        'lastMessageTime': null,
-        'lastMessageSender': null,
-      }, SetOptions(merge: true));
-      return matchId;
-    }
-    return null;
-  } catch (e) {
-    debugPrint('Error en sendLikeAndMaybeMatch: $e');
-    return null;
+  final ids = [fromUserId, toUserId]..sort();
+  final matchId = '${ids[0]}_${ids[1]}';
+  await firestore.collection('matches').doc(matchId).set({
+    'users': ids,
+    'timestamp': FieldValue.serverTimestamp(),
+  }, SetOptions(merge: true));
+  return matchId;
+}
+
+Future<void> savePass({
+  required String fromUserId,
+  required String toUserId,
+}) async {
+  if (fromUserId.isEmpty || toUserId.isEmpty || fromUserId == toUserId) {
+    throw ArgumentError('Los usuarios del pase no son válidos.');
   }
+  await FirebaseFirestore.instance
+      .collection('pasados')
+      .doc('${fromUserId}_$toUserId')
+      .set({
+    'from': fromUserId,
+    'to': toUserId,
+    'timestamp': FieldValue.serverTimestamp(),
+  });
 }
 
 /// Verifica si el usuario actual ya dio like a otro usuario.
@@ -203,8 +210,34 @@ class _HomeScreenState extends State<HomeScreen>
 
     await Future.delayed(const Duration(milliseconds: 60));
 
-    if (like) {
-      await _saveLikeAndCheckMatch();
+    try {
+      if (like) {
+        await _saveLikeAndCheckMatch();
+      } else {
+        await savePass(
+          fromUserId: _currentUserId,
+          toUserId: _profiles[_currentIndex]['id'] as String,
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      _snapBackController.stop();
+      _snapBackAnimation = Tween<Offset>(
+        begin: _dragOffset,
+        end: Offset.zero,
+      ).animate(CurvedAnimation(
+        parent: _snapBackController,
+        curve: Curves.elasticOut,
+      ));
+      setState(() {
+        _isAnimatingOut = false;
+        _lastAction = null;
+      });
+      _snapBackController.forward(from: 0);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo guardar la acción: $error')),
+      );
+      return;
     }
 
     if (!mounted) return;
@@ -217,7 +250,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _saveLikeAndCheckMatch() async {
-    if (_currentUserId.isEmpty || _currentIndex >= _profiles.length) return;
+    if (_currentUserId.isEmpty || _currentIndex >= _profiles.length) {
+      throw StateError('No hay un usuario o perfil válido para dar like.');
+    }
     final profile = _profiles[_currentIndex];
     final String toUserId = profile['id'] as String;
     final String fromUserId = _currentUserId;
@@ -1093,6 +1128,13 @@ class _HomeScreenState extends State<HomeScreen>
       final alreadyLikedIds =
           likesSnap.docs.map((d) => d.data()['to'] as String).toSet();
 
+      final passesSnap = await FirebaseFirestore.instance
+          .collection('pasados')
+          .where('from', isEqualTo: user.uid)
+          .get();
+      final alreadyPassedIds =
+          passesSnap.docs.map((d) => d.data()['to'] as String).toSet();
+
       // IDs de relaciones de bloqueo (filtra en ambas direcciones)
       final blockedIds =
           await BlockService.getAllBlockedRelations(user.uid);
@@ -1105,6 +1147,7 @@ class _HomeScreenState extends State<HomeScreen>
       List<Map<String, dynamic>> allUsers = querySnapshot.docs
           .where((doc) =>
               !alreadyLikedIds.contains(doc.id) &&
+              !alreadyPassedIds.contains(doc.id) &&
               !blockedIds.contains(doc.id))
           .map((doc) => {...doc.data(), 'id': doc.id})
           .toList();
@@ -2198,28 +2241,34 @@ class _SearchResultTileState extends State<_SearchResultTile> {
     if (_alreadyLiked || _sendingLike) return;
     setState(() => _sendingLike = true);
 
-    final matchId = await sendLikeAndMaybeMatch(
-      fromUserId: widget.currentUserId,
-      toUserId: widget.user['id'] as String,
-    );
+    try {
+      final matchId = await sendLikeAndMaybeMatch(
+        fromUserId: widget.currentUserId,
+        toUserId: widget.user['id'] as String,
+      );
 
-    if (!mounted) return;
-    setState(() {
-      _alreadyLiked = true;
-      _sendingLike = false;
-    });
-
-    if (matchId != null) {
-      _showMatchDialog();
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Le diste like a ${_nombreCompleto()} 💖'),
-        backgroundColor: Theme.of(context).colorScheme.primary,
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12)),
-      ));
+      if (!mounted) return;
+      setState(() => _alreadyLiked = true);
+      if (matchId != null) {
+        _showMatchDialog();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Le diste like a ${_nombreCompleto()} 💖'),
+          backgroundColor: Theme.of(context).colorScheme.primary,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12)),
+        ));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo enviar el like: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sendingLike = false);
     }
   }
 
@@ -2921,19 +2970,29 @@ class _LikeReceivedTileState extends State<_LikeReceivedTile> {
     if (_alreadyLikedBack || _sending) return;
     setState(() => _sending = true);
 
-    final matchId = await sendLikeAndMaybeMatch(
-      fromUserId: widget.currentUserId,
-      toUserId: widget.fromUserId,
-    );
+    try {
+      final matchId = await sendLikeAndMaybeMatch(
+        fromUserId: widget.currentUserId,
+        toUserId: widget.fromUserId,
+      );
 
-    if (!mounted) return;
-    setState(() {
-      _alreadyLikedBack = true;
-      _sending = false;
-    });
-
-    if (matchId != null) {
-      _showMatchDialog();
+      if (!mounted) return;
+      setState(() => _alreadyLikedBack = true);
+      if (matchId != null) {
+        _showMatchDialog();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Like enviado.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo enviar el like: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
     }
   }
 

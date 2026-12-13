@@ -50,13 +50,12 @@ class DefaultFirebaseOptions {
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyBxm7u37rPLkkfEtN5yUeZ2DBxEOqNM7J4',
-    appId: '1:440636374049:android:724bc5a7988de59748f760',
-    messagingSenderId: '440636374049',
-    projectId: 'tinder-lince-zaid',
-    storageBucket: 'tinder-lince-zaid.firebasestorage.app',
+    apiKey: 'AIzaSyClvmw86YvWml8o9iXukuCSl3idnyqNdk0',
+    appId: '1:642960345254:android:c15e89bb00bc334e1b4c67',
+    messagingSenderId: '642960345254',
+    projectId: 'tinderlince',
+    storageBucket: 'tinderlince.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyBpjZ9CLgxHkOW644vw59mkx-eqX4ab2rM',
     appId: '1:440636374049:ios:71ab2bebcaea29f848f760',

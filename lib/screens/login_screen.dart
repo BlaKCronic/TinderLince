@@ -91,6 +91,39 @@ class _LoginScreenState extends State<LoginScreen>
     }
   }
 
+  Future<void> _handlePasswordReset() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty ||
+        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      _showError('Escribe un correo válido para recuperar tu contraseña.');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (mounted) {
+        _showError(
+          'Si existe una cuenta con ese correo, recibirás instrucciones para recuperar el acceso.',
+        );
+      }
+    } on FirebaseAuthException catch (error) {
+      if (mounted) {
+        _showError(
+          error.code == 'invalid-email'
+              ? 'El correo no tiene un formato válido.'
+              : 'No se pudo enviar el correo de recuperación. Inténtalo más tarde.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _showError('No se pudo enviar el correo de recuperación.');
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   void _showError(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
@@ -191,7 +224,8 @@ class _LoginScreenState extends State<LoginScreen>
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                        onPressed: () {},
+                        onPressed:
+                            _isLoading ? null : _handlePasswordReset,
                         child: Text('¿Olvidaste tu contraseña?',
                             style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 13)),
                       ),

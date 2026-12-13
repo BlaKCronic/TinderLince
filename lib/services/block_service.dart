@@ -46,12 +46,10 @@ class BlockService {
 
       final matchId = matchIdFor(blockerId, blockedId);
 
-      // 2. Borrar (en paralelo) chat, match y likes
-      await Future.wait([
-        _deleteChatMessages(matchId),
-        _deleteMatch(matchId),
-        _deleteLikes(blockerId, blockedId),
-      ]);
+      // Remove chat data before deleting the match used to authorize access.
+      await _deleteChatMessages(matchId);
+      await _deleteMatch(matchId);
+      await _deleteLikes(blockerId, blockedId);
 
       return true;
     } catch (e) {

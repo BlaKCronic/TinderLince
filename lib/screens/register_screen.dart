@@ -72,7 +72,6 @@ class _RegisterScreenState extends State<RegisterScreen>
         final initialData = {
           'nombre': nombreData['nombre'],
           'apellido': nombreData['apellido'],
-          'email_institucional': _emailController.text.trim(),
           'fecha_registro': FieldValue.serverTimestamp(),
           'ultima_conexion': FieldValue.serverTimestamp(),
           'activo': true,
