@@ -5,6 +5,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../data/career_options.dart';
+import '../data/profile_interests.dart';
+import '../data/username.dart';
 import 'main_nav_screen.dart';
 import '../services/cloudinary_upload_service.dart';
 
@@ -22,30 +25,24 @@ class EditProfileScreen extends StatefulWidget {
   State<EditProfileScreen> createState() => _EditProfileScreenState();
 }
 
-class _Interes {
-  final String id;
-  final String nombre;
-  final String categoria;
-  _Interes({required this.id, required this.nombre, required this.categoria});
-}
-
 class _EditProfileScreenState extends State<EditProfileScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _customInterestController = TextEditingController();
 
   late TextEditingController _nombreController;
   late TextEditingController _apellidoController;
+  late TextEditingController _usernameController;
   late TextEditingController _bioController;
   late TextEditingController _carreraController;
   late TextEditingController _edadController;
 
   File? _imageFile;
   bool _isSaving = false;
-  bool _loadingIntereses = true;
   String? _currentImageUrl;
   String? _generoSeleccionado;
+  String _selectedCareer = '';
 
-  List<_Interes> _catalogoIntereses = [];
-  Set<String> _interesesSeleccionados = {};
+  Set<String> _selectedInterests = {};
 
   static const _generos = [
     {'valor': 'hombre', 'label': 'Hombre', 'emoji': '👨'},
@@ -57,16 +54,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _nombreController =
-        TextEditingController(text: widget.userData['nombre'] ?? '');
-    _apellidoController =
-        TextEditingController(text: widget.userData['apellido'] ?? '');
-    _bioController =
-        TextEditingController(text: widget.userData['biografia'] ?? '');
-    _carreraController =
-        TextEditingController(text: widget.userData['carrera'] ?? '');
-    _edadController =
-        TextEditingController(text: widget.userData['edad']?.toString() ?? '');
+    _nombreController = TextEditingController(
+      text: widget.userData['nombre'] ?? '',
+    );
+    _apellidoController = TextEditingController(
+      text: widget.userData['apellido'] ?? '',
+    );
+    _usernameController = TextEditingController(
+      text: widget.userData['username'] ?? '',
+    );
+    _bioController = TextEditingController(
+      text: widget.userData['biografia'] ?? '',
+    );
+    final existingCareer = normalizeCampusCareer(
+      widget.userData['carrera']?.toString(),
+    );
+    _carreraController = TextEditingController(text: existingCareer);
+    _selectedCareer = existingCareer;
+    _edadController = TextEditingController(
+      text: widget.userData['edad']?.toString() ?? '',
+    );
     _currentImageUrl = widget.userData['foto_perfil'];
 
     // Género — puede ser String o List (legacy)
@@ -77,63 +84,39 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       _generoSeleccionado = generoRaw.first.toString();
     }
 
-    final interesesActuales =
-        List<String>.from(widget.userData['intereses'] ?? []);
-    _interesesSeleccionados = interesesActuales.toSet();
-
-    _fetchCatalogoIntereses();
+    _selectedInterests = profileInterestsFrom(widget.userData).toSet();
   }
 
   @override
   void dispose() {
     _nombreController.dispose();
     _apellidoController.dispose();
+    _usernameController.dispose();
     _bioController.dispose();
     _carreraController.dispose();
     _edadController.dispose();
+    _customInterestController.dispose();
     super.dispose();
   }
 
-  Future<void> _fetchCatalogoIntereses() async {
-    try {
-      // Sin orderBy para evitar requerir índice compuesto en Firestore
-      final snap = await FirebaseFirestore.instance
-          .collection('intereses')
-          .get();
-      final lista = snap.docs.map((doc) {
-        final data = doc.data();
-        return _Interes(
-          id: doc.id,
-          nombre: data['nombre'] as String? ?? doc.id,
-          categoria: data['categoria'] as String? ?? 'General',
-        );
-      }).toList();
-
-      // Ordenamos client-side por categoría y luego por nombre
-      lista.sort((a, b) {
-        final cat = a.categoria.compareTo(b.categoria);
-        return cat != 0 ? cat : a.nombre.compareTo(b.nombre);
-      });
-
-      if (mounted) {
-        setState(() {
-          _catalogoIntereses = lista;
-          _loadingIntereses = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() => _loadingIntereses = false);
-    }
-  }
-
   Future<void> _pickImage() async {
-    final picked = await ImagePicker()
-        .pickImage(source: ImageSource.gallery, imageQuality: 75);
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 75,
+    );
     if (picked != null) setState(() => _imageFile = File(picked.path));
   }
 
   Future<void> _saveChanges() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_selectedInterests.length > maxProfileInterests) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Reduce tus intereses y pasatiempos a un máximo de 8.'),
+        ),
+      );
+      return;
+    }
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -152,20 +135,55 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
       final edadStr = _edadController.text.trim();
       final edadInt = edadStr.isNotEmpty ? int.tryParse(edadStr) : null;
+      final username = normalizeUsername(_usernameController.text);
+      final firestore = FirebaseFirestore.instance;
+      final profileRef = firestore.collection('usuario').doc(user.uid);
+      final usernameRef = firestore.collection('usernames').doc(username);
 
-      await FirebaseFirestore.instance
-          .collection('usuario')
-          .doc(user.uid)
-          .update({
-        'nombre': _nombreController.text.trim(),
-        'apellido': _apellidoController.text.trim(),
-        'biografia': _bioController.text.trim(),
-        'carrera': _carreraController.text.trim(),
-        'edad': edadInt ?? edadStr,
-        'genero': _generoSeleccionado ?? '',
-        'foto_perfil': finalUrl,
-        'intereses': _interesesSeleccionados.toList(),
-        'ultima_actualizacion': FieldValue.serverTimestamp(),
+      await firestore.runTransaction((transaction) async {
+        final profileSnapshot = await transaction.get(profileRef);
+        if (!profileSnapshot.exists) {
+          throw FirebaseException(
+            plugin: 'cloud_firestore',
+            code: 'not-found',
+            message: 'No se encontró el perfil para actualizar.',
+          );
+        }
+        final oldUsername = normalizeUsername(
+          profileSnapshot.data()?['username'] as String? ?? '',
+        );
+        final claimedUsername = await transaction.get(usernameRef);
+        if (claimedUsername.exists &&
+            claimedUsername.data()?['uid'] != user.uid) {
+          throw StateError('Ese @usuario ya está en uso.');
+        }
+
+        DocumentSnapshot<Map<String, dynamic>>? oldUsernameSnapshot;
+        if (oldUsername.isNotEmpty && oldUsername != username) {
+          oldUsernameSnapshot = await transaction.get(
+            firestore.collection('usernames').doc(oldUsername),
+          );
+        }
+
+        if (oldUsernameSnapshot?.data()?['uid'] == user.uid) {
+          transaction.delete(
+            firestore.collection('usernames').doc(oldUsername),
+          );
+        }
+        transaction.set(usernameRef, {'uid': user.uid, 'username': username});
+        transaction.update(profileRef, {
+          'username': username,
+          'nombre': _nombreController.text.trim(),
+          'apellido': _apellidoController.text.trim(),
+          'biografia': _bioController.text.trim(),
+          'carrera': _carreraController.text.trim(),
+          'edad': edadInt ?? edadStr,
+          'genero': _generoSeleccionado ?? '',
+          'foto_perfil': finalUrl,
+          'intereses': _selectedInterests.toList(),
+          'pasatiempos': FieldValue.delete(),
+          'ultima_actualizacion': FieldValue.serverTimestamp(),
+        });
       });
 
       if (!mounted) return;
@@ -185,25 +203,92 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Error al guardar: $e'),
-          backgroundColor: Theme.of(context).colorScheme.primary,
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al guardar: $e'),
+            backgroundColor: Theme.of(context).colorScheme.primary,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
   }
 
-  Map<String, List<_Interes>> get _interesesPorCategoria {
-    final Map<String, List<_Interes>> mapa = {};
-    for (final interes in _catalogoIntereses) {
-      mapa.putIfAbsent(interes.categoria, () => []).add(interes);
+  double get _profileCompletion {
+    final age = int.tryParse(_edadController.text.trim());
+    final completed = [
+      _nombreController.text.trim().isNotEmpty &&
+          _apellidoController.text.trim().isNotEmpty,
+      age != null && age >= 18 && age <= 99,
+      _currentImageUrl?.isNotEmpty == true || _imageFile != null,
+      _carreraController.text.trim().isNotEmpty,
+      _bioController.text.trim().isNotEmpty,
+      _generoSeleccionado != null,
+      _selectedInterests.isNotEmpty,
+    ];
+    return completed.where((value) => value).length / completed.length;
+  }
+
+  String? _matchingInterest(String interest) {
+    final normalized = normalizeProfileInterest(interest);
+    for (final selected in _selectedInterests) {
+      if (normalizeProfileInterest(selected) == normalized) return selected;
     }
-    return mapa;
+    return null;
+  }
+
+  void _toggleInterest(String interest, bool selected) {
+    final existing = _matchingInterest(interest);
+    if (selected && existing != null) return;
+    if (selected && _selectedInterests.length >= maxProfileInterests) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Puedes elegir hasta 8 intereses y pasatiempos.'),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      if (selected) {
+        _selectedInterests.add(interest);
+      } else if (existing != null) {
+        _selectedInterests.remove(existing);
+      }
+    });
+  }
+
+  void _addCustomInterest() {
+    final interest = _customInterestController.text.trim();
+    if (interest.isEmpty) return;
+    if (interest.length > 30) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cada interés puede tener hasta 30 caracteres.'),
+        ),
+      );
+      return;
+    }
+    if (_matchingInterest(interest) != null) {
+      _customInterestController.clear();
+      return;
+    }
+    if (_selectedInterests.length >= maxProfileInterests) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Puedes elegir hasta 8 intereses y pasatiempos.'),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _selectedInterests.add(interest);
+      _customInterestController.clear();
+    });
   }
 
   @override
@@ -219,24 +304,43 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
               children: [
                 if (widget.isNewUser) _buildWelcomeBanner(),
+                _buildProfileProgress(),
+                _buildSectionHeading(
+                  'Lo básico',
+                  'Estos datos ayudan a que tu perfil sea reconocible.',
+                ),
                 _buildImageEdit(),
                 const SizedBox(height: 32),
                 _buildTextField(
-                    'Nombre', _nombreController, Icons.person_outline_rounded),
-                _buildTextField('Apellido', _apellidoController,
-                    Icons.person_outline_rounded),
+                  'Nombre',
+                  _nombreController,
+                  Icons.person_outline_rounded,
+                ),
                 _buildTextField(
-                    'Carrera', _carreraController, Icons.school_outlined),
+                  'Apellido',
+                  _apellidoController,
+                  Icons.person_outline_rounded,
+                ),
+                _buildUsernameField(),
+                _buildCareerField(),
                 // ── Edad ──────────────────────────────────────────────────
                 _buildEdadField(),
                 // ── Género ────────────────────────────────────────────────
                 _buildGeneroSection(),
+                _buildSectionHeading(
+                  'Sobre ti',
+                  'Cuéntanos qué disfrutas y qué te gustaría encontrar.',
+                ),
                 const SizedBox(height: 18),
                 _buildTextField(
-                    'Biografía', _bioController, Icons.article_outlined,
-                    maxLines: 3),
+                  'Biografía',
+                  _bioController,
+                  Icons.article_outlined,
+                  maxLines: 3,
+                  required: false,
+                ),
                 const SizedBox(height: 8),
-                _buildInteresesSection(),
+                _buildInterestsSection(),
                 const SizedBox(height: 16),
                 _buildSaveButton(),
               ],
@@ -244,6 +348,81 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           ),
           if (_isSaving) _buildLoadingOverlay(),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeading(String title, String subtitle) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: Theme.of(context).textTheme.bodyLarge?.color,
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: TextStyle(
+              color: Theme.of(context).textTheme.bodyMedium?.color,
+              fontSize: 13,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfileProgress() {
+    final percent = (_profileCompletion * 100).round();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Tu perfil está $percent% completo',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Icon(
+                  percent >= 75
+                      ? Icons.verified_rounded
+                      : Icons.auto_awesome_rounded,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            LinearProgressIndicator(
+              value: _profileCompletion,
+              minHeight: 7,
+              borderRadius: BorderRadius.circular(8),
+              backgroundColor: Theme.of(
+                context,
+              ).colorScheme.surfaceContainerHighest,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Agregar intereses y una foto ayuda a mejorar tus recomendaciones.',
+              style: TextStyle(
+                color: Theme.of(context).textTheme.bodyMedium?.color,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -280,10 +459,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [Theme.of(context).colorScheme.primary.withValues(alpha: 0.15), Theme.of(context).colorScheme.secondary.withValues(alpha: 0.10)],
+          colors: [
+            Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
+            Theme.of(context).colorScheme.secondary.withValues(alpha: 0.10),
+          ],
         ),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.25)),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.25),
+        ),
       ),
       child: Row(
         children: [
@@ -296,14 +480,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 Text(
                   '¡Bienvenido a Lince!',
                   style: TextStyle(
-                      color: Theme.of(context).textTheme.bodyLarge?.color,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15),
+                    color: Theme.of(context).textTheme.bodyLarge?.color,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
                 ),
                 SizedBox(height: 2),
                 Text(
                   'Cuéntanos un poco sobre ti para encontrar tu mejor match.',
-                  style: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 12),
+                  style: TextStyle(
+                    color: Theme.of(context).textTheme.bodyMedium?.color,
+                    fontSize: 12,
+                  ),
                 ),
               ],
             ),
@@ -324,13 +512,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: LinearGradient(
-                colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
+                colors: [
+                  Theme.of(context).colorScheme.primary,
+                  Theme.of(context).colorScheme.secondary,
+                ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.4),
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: 0.4),
                   blurRadius: 20,
                   spreadRadius: 2,
                 ),
@@ -341,12 +534,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               child: _imageFile != null
                   ? Image.file(_imageFile!, fit: BoxFit.cover)
                   : (_currentImageUrl != null && _currentImageUrl!.isNotEmpty
-                      ? Image.network(_currentImageUrl!, fit: BoxFit.cover)
-                      : Container(
-                          color: Theme.of(context).inputDecorationTheme.fillColor,
-                          child: const Icon(Icons.person_rounded,
-                              size: 60, color: Color(0xFF444444)),
-                        )),
+                        ? Image.network(_currentImageUrl!, fit: BoxFit.cover)
+                        : Container(
+                            color: Theme.of(
+                              context,
+                            ).inputDecorationTheme.fillColor,
+                            child: const Icon(
+                              Icons.person_rounded,
+                              size: 60,
+                              color: Color(0xFF444444),
+                            ),
+                          )),
             ),
           ),
           Positioned(
@@ -358,16 +556,25 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  gradient:
-                      LinearGradient(colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary  ]),
+                  gradient: LinearGradient(
+                    colors: [
+                      Theme.of(context).colorScheme.primary,
+                      Theme.of(context).colorScheme.secondary,
+                    ],
+                  ),
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.3), blurRadius: 8)
+                      color: Colors.black.withValues(alpha: 0.3),
+                      blurRadius: 8,
+                    ),
                   ],
                 ),
-                child: const Icon(Icons.camera_alt_rounded,
-                    color: Colors.white, size: 18),
+                child: const Icon(
+                  Icons.camera_alt_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
               ),
             ),
           ),
@@ -382,48 +589,208 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     TextEditingController controller,
     IconData icon, {
     int maxLines = 1,
+    bool required = true,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label,
-              style: TextStyle(
-                  color: Theme.of(context).textTheme.bodyMedium?.color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.3)),
+          Text(
+            label,
+            style: TextStyle(
+              color: Theme.of(context).textTheme.bodyMedium?.color,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              letterSpacing: 0.3,
+            ),
+          ),
           const SizedBox(height: 8),
           TextFormField(
             controller: controller,
             maxLines: maxLines,
-            style: TextStyle(color: Theme.of(context).textTheme.bodyLarge?.color, fontSize: 15),
+            onChanged: (_) => setState(() {}),
+            style: TextStyle(
+              color: Theme.of(context).textTheme.bodyLarge?.color,
+              fontSize: 15,
+            ),
             decoration: InputDecoration(
-              prefixIcon: Icon(icon, color: Theme.of(context).textTheme.bodyMedium?.color, size: 20),
+              prefixIcon: Icon(
+                icon,
+                color: Theme.of(context).textTheme.bodyMedium?.color,
+                size: 20,
+              ),
               filled: true,
               fillColor: Theme.of(context).inputDecorationTheme.fillColor,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 14,
+              ),
               border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
               enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: Color(0xFF2E2E2E))),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: Color(0xFF2E2E2E)),
+              ),
               focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: Theme.of(context).colorScheme.primary, width: 1.5)),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 1.5,
+                ),
+              ),
               errorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: Theme.of(context).colorScheme.primary)),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ),
               focusedErrorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: Theme.of(context).colorScheme.primary, width: 1.5)),
-              errorStyle: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 12),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 1.5,
+                ),
+              ),
+              errorStyle: TextStyle(
+                color: Theme.of(context).colorScheme.primary,
+                fontSize: 12,
+              ),
             ),
-            validator: (v) =>
-                v == null || v.trim().isEmpty ? 'Campo obligatorio' : null,
+            validator: (v) => required && (v == null || v.trim().isEmpty)
+                ? 'Campo obligatorio'
+                : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCareerField() {
+    final legacyCareer =
+        _selectedCareer.isNotEmpty &&
+            !campusCareerOptions.contains(_selectedCareer)
+        ? _selectedCareer
+        : null;
+    final options = [
+      const DropdownMenuItem<String>(
+        value: '',
+        child: Text('Prefiero no especificar'),
+      ),
+      ...campusCareerOptions.map(
+        (career) =>
+            DropdownMenuItem<String>(value: career, child: Text(career)),
+      ),
+      if (legacyCareer != null)
+        DropdownMenuItem<String>(
+          value: legacyCareer,
+          child: Text(legacyCareer),
+        ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Carrera o área de estudio',
+            style: TextStyle(
+              color: Theme.of(context).textTheme.bodyMedium?.color,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            initialValue: _selectedCareer,
+            isExpanded: true,
+            decoration: InputDecoration(
+              prefixIcon: Icon(
+                Icons.school_outlined,
+                color: Theme.of(context).textTheme.bodyMedium?.color,
+                size: 20,
+              ),
+              filled: true,
+              fillColor: Theme.of(context).inputDecorationTheme.fillColor,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: Color(0xFF2E2E2E)),
+              ),
+            ),
+            items: options,
+            onChanged: (career) {
+              if (career == null) return;
+              setState(() {
+                _selectedCareer = career;
+                _carreraController.text = career;
+              });
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUsernameField() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Nombre de usuario',
+            style: TextStyle(
+              color: Theme.of(context).textTheme.bodyMedium?.color,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _usernameController,
+            textCapitalization: TextCapitalization.none,
+            autocorrect: false,
+            style: TextStyle(
+              color: Theme.of(context).textTheme.bodyLarge?.color,
+              fontSize: 15,
+            ),
+            decoration: InputDecoration(
+              prefixText: '@',
+              prefixIcon: Icon(
+                Icons.alternate_email_rounded,
+                color: Theme.of(context).textTheme.bodyMedium?.color,
+                size: 20,
+              ),
+              hintText: 'tu_usuario',
+              helperText: '3–20 letras, números o guion bajo.',
+              filled: true,
+              fillColor: Theme.of(context).inputDecorationTheme.fillColor,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: Color(0xFF2E2E2E)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 1.5,
+                ),
+              ),
+            ),
+            validator: (value) => isValidUsername(value ?? '')
+                ? null
+                : 'Usa de 3 a 20 letras, números o guiones bajos.',
           ),
         ],
       ),
@@ -437,47 +804,77 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Edad',
-              style: TextStyle(
-                  color: Theme.of(context).textTheme.bodyMedium?.color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.3)),
+          Text(
+            'Edad',
+            style: TextStyle(
+              color: Theme.of(context).textTheme.bodyMedium?.color,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              letterSpacing: 0.3,
+            ),
+          ),
           const SizedBox(height: 8),
           TextFormField(
             controller: _edadController,
+            onChanged: (_) => setState(() {}),
             keyboardType: TextInputType.number,
             inputFormatters: [
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(2),
             ],
-            style: TextStyle(color: Theme.of(context).textTheme.bodyLarge?.color, fontSize: 15),
+            style: TextStyle(
+              color: Theme.of(context).textTheme.bodyLarge?.color,
+              fontSize: 15,
+            ),
             decoration: InputDecoration(
-              prefixIcon: Icon(Icons.cake_outlined,
-                  color: Theme.of(context).textTheme.bodyMedium?.color, size: 20),
+              prefixIcon: Icon(
+                Icons.cake_outlined,
+                color: Theme.of(context).textTheme.bodyMedium?.color,
+                size: 20,
+              ),
               hintText: 'Ej. 21',
-              hintStyle:
-                  const TextStyle(color: Color(0xFF555555), fontSize: 15),
+              hintStyle: const TextStyle(
+                color: Color(0xFF555555),
+                fontSize: 15,
+              ),
               filled: true,
               fillColor: Theme.of(context).inputDecorationTheme.fillColor,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 14,
+              ),
               border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
               enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: Color(0xFF2E2E2E))),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: Color(0xFF2E2E2E)),
+              ),
               focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: Theme.of(context).colorScheme.primary, width: 1.5)),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 1.5,
+                ),
+              ),
               errorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: Theme.of(context).colorScheme.primary)),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ),
               focusedErrorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: Theme.of(context).colorScheme.primary, width: 1.5)),
-              errorStyle: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 12),
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 1.5,
+                ),
+              ),
+              errorStyle: TextStyle(
+                color: Theme.of(context).colorScheme.primary,
+                fontSize: 12,
+              ),
             ),
             validator: (v) {
               if (v == null || v.trim().isEmpty) return 'Campo obligatorio';
@@ -502,7 +899,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           children: [
             ShaderMask(
               shaderCallback: (b) => LinearGradient(
-                colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
+                colors: [
+                  Theme.of(context).colorScheme.primary,
+                  Theme.of(context).colorScheme.secondary,
+                ],
               ).createShader(b),
               child: Text(
                 'GÉNERO',
@@ -514,12 +914,15 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ),
               ),
             ),
-            if (_generoSeleccionado == null) ...[
-              const SizedBox(width: 8),
-              Text('*',
-                  style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 14)),
-            ],
           ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Opcional. Puedes dejarlo sin especificar.',
+          style: TextStyle(
+            color: Theme.of(context).textTheme.bodyMedium?.color,
+            fontSize: 12,
+          ),
         ),
         const SizedBox(height: 12),
         Wrap(
@@ -533,13 +936,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(
-                    horizontal: 16, vertical: 10),
+                  horizontal: 16,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   gradient: seleccionado
                       ? LinearGradient(
-                          colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary])
+                          colors: [
+                            Theme.of(context).colorScheme.primary,
+                            Theme.of(context).colorScheme.secondary,
+                          ],
+                        )
                       : null,
-                  color: seleccionado ? null : Theme.of(context).inputDecorationTheme.fillColor,
+                  color: seleccionado
+                      ? null
+                      : Theme.of(context).inputDecorationTheme.fillColor,
                   borderRadius: BorderRadius.circular(22),
                   border: Border.all(
                     color: seleccionado
@@ -549,24 +960,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   boxShadow: seleccionado
                       ? [
                           BoxShadow(
-                            color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.primary.withValues(alpha: 0.3),
                             blurRadius: 8,
                             offset: const Offset(0, 2),
-                          )
+                          ),
                         ]
                       : [],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(g['emoji']!,
-                        style: const TextStyle(fontSize: 16)),
+                    Text(g['emoji']!, style: const TextStyle(fontSize: 16)),
                     const SizedBox(width: 6),
                     Text(
                       g['label']!,
                       style: TextStyle(
-                        color:
-                            seleccionado ? Colors.white : Theme.of(context).textTheme.bodyMedium?.color,
+                        color: seleccionado
+                            ? Colors.white
+                            : Theme.of(context).textTheme.bodyMedium?.color,
                         fontSize: 13,
                         fontWeight: seleccionado
                             ? FontWeight.w600
@@ -575,8 +988,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     ),
                     if (seleccionado) ...[
                       const SizedBox(width: 4),
-                      const Icon(Icons.check_circle_rounded,
-                          color: Colors.white, size: 14),
+                      const Icon(
+                        Icons.check_circle_rounded,
+                        color: Colors.white,
+                        size: 14,
+                      ),
                     ],
                   ],
                 ),
@@ -588,175 +1004,107 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
-  // ── Sección de intereses ───────────────────────────────────────────────────
-  Widget _buildInteresesSection() {
+  Widget _buildInterestsSection() {
+    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            ShaderMask(
-              shaderCallback: (b) => LinearGradient(
-                colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
-              ).createShader(b),
-              child: const Text(
-                'INTERESES',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.8,
-                ),
-              ),
-            ),
+            Icon(Icons.interests_outlined, color: theme.colorScheme.primary),
             const SizedBox(width: 8),
             Text(
-              '(${_interesesSeleccionados.length} seleccionados)',
-              style: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 12),
+              'INTERESES Y PASATIEMPOS',
+              style: TextStyle(
+                color: theme.textTheme.bodyLarge?.color,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.8,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '${_selectedInterests.length}/$maxProfileInterests',
+              style: TextStyle(color: theme.textTheme.bodyMedium?.color),
             ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         Text(
-          'Selecciona tus hobbies y gustos para encontrar personas afines.',
-          style: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 12),
+          'Elige hasta $maxProfileInterests cosas que disfrutas; también puedes agregar una propia.',
+          style: TextStyle(
+            color: theme.textTheme.bodyMedium?.color,
+            fontSize: 12,
+          ),
         ),
-        const SizedBox(height: 16),
-        if (_loadingIntereses)
-          Center(
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation(Theme.of(context).colorScheme.primary),
-                strokeWidth: 2,
-              ),
-            ),
-          )
-        else if (_catalogoIntereses.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Text(
-              'No hay intereses disponibles por el momento.',
-              style: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 13),
-            ),
-          )
-        else
-          ..._interesesPorCategoria.entries.map(
-            (entry) => _buildCategoriaChips(entry.key, entry.value),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: profileInterestOptions.map((interest) {
+            final selected = _matchingInterest(interest) != null;
+            return FilterChip(
+              label: Text(interest),
+              selected: selected,
+              onSelected: (value) => _toggleInterest(interest, value),
+              avatar: selected ? const Icon(Icons.check, size: 16) : null,
+            );
+          }).toList(),
+        ),
+        if (_selectedInterests.any(
+          (interest) => !profileInterestOptions.any(
+            (option) =>
+                normalizeProfileInterest(option) ==
+                normalizeProfileInterest(interest),
           ),
-      ],
-    );
-  }
-
-  Widget _buildCategoriaChips(String categoria, List<_Interes> intereses) {
-    final iconos = <String, IconData>{
-      'Deportes': Icons.sports_soccer_rounded,
-      'Entretenimiento': Icons.movie_outlined,
-      'Social': Icons.people_outline_rounded,
-      'Arte': Icons.palette_outlined,
-      'Tecnología': Icons.computer_outlined,
-      'Música': Icons.music_note_outlined,
-      'Gastronomía': Icons.restaurant_outlined,
-      'Naturaleza': Icons.eco_outlined,
-      'Viajes': Icons.flight_outlined,
-      'General': Icons.star_outline_rounded,
-    };
-    final icono = iconos[categoria] ?? Icons.tag_rounded;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icono, color: Theme.of(context).colorScheme.primary, size: 16),
-              const SizedBox(width: 6),
-              Text(
-                categoria,
-                style: TextStyle(
-                  color: Theme.of(context).textTheme.bodyLarge?.color,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
+        )) ...[
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: intereses.map((interes) {
-              final seleccionado =
-                  _interesesSeleccionados.contains(interes.id);
-              return GestureDetector(
-                onTap: () {
-                  setState(() {
-                    if (seleccionado) {
-                      _interesesSeleccionados.remove(interes.id);
-                    } else {
-                      _interesesSeleccionados.add(interes.id);
-                    }
-                  });
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    gradient: seleccionado
-                        ? LinearGradient(
-                            colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary])
-                        : null,
-                    color: seleccionado ? null : Theme.of(context).inputDecorationTheme.fillColor,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: seleccionado
-                          ? Colors.transparent
-                          : const Color(0xFF3A3A3A),
-                    ),
-                    boxShadow: seleccionado
-                        ? [
-                            BoxShadow(
-                              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            )
-                          ]
-                        : [],
+            children: _selectedInterests
+                .where(
+                  (interest) => !profileInterestOptions.any(
+                    (option) =>
+                        normalizeProfileInterest(option) ==
+                        normalizeProfileInterest(interest),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (seleccionado) ...[
-                        const Icon(Icons.check_rounded,
-                            color: Colors.white, size: 14),
-                        const SizedBox(width: 4),
-                      ],
-                      Text(
-                        interes.nombre,
-                        style: TextStyle(
-                          color: seleccionado
-                              ? Colors.white
-                              : Theme.of(context).textTheme.bodyMedium?.color,
-                          fontSize: 13,
-                          fontWeight: seleccionado
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ],
+                )
+                .map(
+                  (interest) => InputChip(
+                    label: Text(interest),
+                    onDeleted: () => _toggleInterest(interest, false),
                   ),
-                ),
-              );
-            }).toList(),
+                )
+                .toList(),
           ),
         ],
-      ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _customInterestController,
+                maxLength: 30,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  hintText: 'Agregar otro interés o pasatiempo',
+                  counterText: '',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onSubmitted: (_) => _addCustomInterest(),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(
+              tooltip: 'Agregar interés o pasatiempo',
+              onPressed: _addCustomInterest,
+              icon: const Icon(Icons.add),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -766,12 +1114,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       width: double.infinity,
       height: 54,
       decoration: BoxDecoration(
-        gradient:
-            LinearGradient(colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary]),
+        gradient: LinearGradient(
+          colors: [
+            Theme.of(context).colorScheme.primary,
+            Theme.of(context).colorScheme.secondary,
+          ],
+        ),
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
+            color: Theme.of(
+              context,
+            ).colorScheme.primary.withValues(alpha: 0.35),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
@@ -814,11 +1168,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation(Theme.of(context).colorScheme.primary),
+                valueColor: AlwaysStoppedAnimation(
+                  Theme.of(context).colorScheme.primary,
+                ),
               ),
               SizedBox(height: 18),
-              Text('Guardando cambios...',
-                  style: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 14)),
+              Text(
+                'Guardando cambios...',
+                style: TextStyle(
+                  color: Theme.of(context).textTheme.bodyMedium?.color,
+                  fontSize: 14,
+                ),
+              ),
             ],
           ),
         ),

@@ -21,10 +21,10 @@ service cloud.firestore {
     }
 
     function hasReciprocalLikes(users) {
-      return exists(
+      return existsAfter(
           /databases/$(database)/documents/likes/$(users[0] + '_' + users[1])
         )
-        && exists(
+        && existsAfter(
           /databases/$(database)/documents/likes/$(users[1] + '_' + users[0])
         );
     }
@@ -92,8 +92,18 @@ service cloud.firestore {
           'biografia',
           'carrera',
           'edad',
-          'foto_perfil'
-        ]);
+          'foto_perfil',
+          'pasatiempos'
+        ])
+        && request.resource.data.intereses is list
+        && request.resource.data.intereses.size() <= 8
+        && (
+          !('pasatiempos' in request.resource.data.keys())
+          || (
+            request.resource.data.pasatiempos is list
+            && request.resource.data.pasatiempos.size() <= 8
+          )
+        );
       allow update: if request.auth != null
         && request.auth.uid == userId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -104,12 +114,73 @@ service cloud.firestore {
           'edad',
           'genero',
           'foto_perfil',
+          'username',
           'intereses',
+          'pasatiempos',
           'ultima_actualizacion',
           'ultima_conexion',
           'lastLikesSeen'
-        ]);
+        ])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['intereses'])
+          || (
+            request.resource.data.intereses is list
+            && request.resource.data.intereses.size() <= 8
+          )
+        )
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['pasatiempos'])
+          || !('pasatiempos' in request.resource.data.keys())
+          || (
+            request.resource.data.pasatiempos is list
+            && request.resource.data.pasatiempos.size() <= 8
+          )
+        )
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['username'])
+          || (
+            request.resource.data.username is string
+            && request.resource.data.username.matches('^[a-z0-9_]{3,20}$')
+          )
+        );
       allow delete: if false;
+
+      match /guardados/{publicationId} {
+        allow read: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly([
+            'publicacionId',
+            'guardadoEn'
+          ])
+          && request.resource.data.publicacionId == publicationId
+          && request.resource.data.guardadoEn == request.time
+          && exists(
+            /databases/$(database)/documents/publicaciones/$(publicationId)
+          );
+        allow update: if false;
+        allow delete: if signedIn() && request.auth.uid == userId;
+      }
+    }
+
+    match /usernames/{username} {
+      allow get: if signedIn();
+      allow list: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'username'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username == username
+        && username.matches('^[a-z0-9_]{3,20}$');
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'username'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username == username;
+      allow delete: if signedIn()
+        && resource.data.uid == request.auth.uid;
     }
 
     match /intereses/{interesId} {
@@ -132,13 +203,29 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           'from',
           'to',
-          'timestamp'
+          'timestamp',
+          'tipo'
         ])
         && request.resource.data.from == request.auth.uid
         && request.resource.data.to is string
         && request.resource.data.to != request.auth.uid
         && likeId == request.resource.data.from + '_' + request.resource.data.to
-        && request.resource.data.timestamp == request.time;
+        && request.resource.data.timestamp == request.time
+        && (
+          !('tipo' in request.resource.data.keys())
+          || (
+            request.resource.data.tipo == 'superlike'
+            && getAfter(
+              /databases/$(database)/documents/superlikes/$(request.auth.uid)
+            ).data.uid == request.auth.uid
+            && getAfter(
+              /databases/$(database)/documents/superlikes/$(request.auth.uid)
+            ).data.to == request.resource.data.to
+            && getAfter(
+              /databases/$(database)/documents/superlikes/$(request.auth.uid)
+            ).data.timestamp == request.time
+          )
+        );
       allow update: if signedIn()
         && resource.data.from == request.auth.uid
         && request.resource.data.from == resource.data.from
@@ -151,6 +238,36 @@ service cloud.firestore {
           resource.data.from == request.auth.uid
           || resource.data.to == request.auth.uid
         );
+    }
+
+    match /superlikes/{userId} {
+      allow get: if signedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'to',
+          'timestamp'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.to is string
+        && request.resource.data.to != request.auth.uid
+        && request.resource.data.timestamp == request.time;
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'to',
+          'timestamp'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.to is string
+        && request.resource.data.to != request.auth.uid
+        && request.resource.data.timestamp == request.time
+        && request.time >= resource.data.timestamp + duration.value(1, 'd');
+      allow delete: if false;
     }
 
     match /pasados/{passId} {
@@ -291,7 +408,10 @@ service cloud.firestore {
           'autorId',
           'texto',
           'imagenUrl',
-          'creadoEn'
+          'videoUrl',
+          'tipo',
+          'creadoEn',
+          'etiquetados'
         ])
         && request.resource.data.keys().hasAll([
           'autorId',
@@ -305,6 +425,7 @@ service cloud.firestore {
         && (
           request.resource.data.texto.size() > 0
           || request.resource.data.imagenUrl is string
+          || request.resource.data.videoUrl is string
         )
         && (
           request.resource.data.imagenUrl == null
@@ -313,10 +434,223 @@ service cloud.firestore {
             && request.resource.data.imagenUrl.size() <= 2048
           )
         )
+        && (
+          !('videoUrl' in request.resource.data.keys())
+          || request.resource.data.videoUrl == null
+          || (
+            request.resource.data.videoUrl is string
+            && request.resource.data.videoUrl.size() <= 2048
+          )
+        )
+        && (
+          !('tipo' in request.resource.data.keys())
+          || (
+            request.resource.data.tipo in ['publicacion', 'reel']
+            && (
+              request.resource.data.tipo != 'reel'
+              || request.resource.data.videoUrl is string
+            )
+            && (
+              request.resource.data.tipo != 'publicacion'
+              || request.resource.data.videoUrl == null
+            )
+          )
+        )
+        && (
+          !('etiquetados' in request.resource.data.keys())
+          || (
+            request.resource.data.etiquetados is list
+            && request.resource.data.etiquetados.size() <= 10
+            && !(request.auth.uid in request.resource.data.etiquetados)
+          )
+        )
         && request.resource.data.creadoEn == request.time;
       allow update: if false;
       allow delete: if signedIn()
         && resource.data.autorId == request.auth.uid;
+
+      match /likes/{userId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['uid', 'creadoEn'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.creadoEn == request.time;
+        allow update: if false;
+        allow delete: if signedIn() && request.auth.uid == userId;
+      }
+
+      match /respuestas/{replyId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly([
+            'autorId',
+            'texto',
+            'creadoEn'
+          ])
+          && request.resource.data.autorId == request.auth.uid
+          && request.resource.data.texto is string
+          && request.resource.data.texto.size() > 0
+          && request.resource.data.texto.size() <= 500
+          && request.resource.data.creadoEn == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /historias/{storyId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'autorId',
+          'imagenUrl',
+          'videoUrl',
+          'tipo',
+          'texto',
+          'creadoEn',
+          'expiraEn'
+        ])
+        && request.resource.data.keys().hasAll([
+          'autorId',
+          'imagenUrl',
+          'texto',
+          'creadoEn',
+          'expiraEn'
+        ])
+        && request.resource.data.autorId == request.auth.uid
+        && (
+          (
+            request.resource.data.imagenUrl is string
+            && request.resource.data.imagenUrl.size() <= 2048
+          )
+          || (
+            request.resource.data.videoUrl is string
+            && request.resource.data.videoUrl.size() <= 2048
+          )
+        )
+        && (
+          request.resource.data.imagenUrl == null
+          || (
+            request.resource.data.imagenUrl is string
+            && request.resource.data.imagenUrl.size() <= 2048
+          )
+        )
+        && (
+          !('videoUrl' in request.resource.data.keys())
+          || request.resource.data.videoUrl == null
+          || (
+            request.resource.data.videoUrl is string
+            && request.resource.data.videoUrl.size() <= 2048
+          )
+        )
+        && (
+          !('tipo' in request.resource.data.keys())
+          || (
+            request.resource.data.tipo in ['imagen', 'video']
+            && (
+              request.resource.data.tipo != 'video'
+              || request.resource.data.videoUrl is string
+            )
+            && (
+              request.resource.data.tipo != 'imagen'
+              || request.resource.data.imagenUrl is string
+            )
+          )
+        )
+        && request.resource.data.texto is string
+        && request.resource.data.texto.size() <= 200
+        && request.resource.data.creadoEn == request.time
+        && request.resource.data.expiraEn is timestamp
+        && request.resource.data.expiraEn > request.time;
+      allow update: if false;
+      allow delete: if signedIn()
+        && resource.data.autorId == request.auth.uid;
+
+      match /reacciones/{userId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['uid', 'creadoEn'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.creadoEn == request.time;
+        allow update: if false;
+        allow delete: if signedIn() && request.auth.uid == userId;
+      }
+    }
+
+    match /notificaciones/{notificationId} {
+      allow read: if signedIn() && resource.data.to == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'to',
+          'from',
+          'tipo',
+          'publicacionId',
+          'historiaId',
+          'respuestaId',
+          'creadoEn',
+          'leido'
+        ])
+        && request.resource.data.keys().hasAll([
+          'to',
+          'from',
+          'tipo',
+          'creadoEn',
+          'leido'
+        ])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string
+        && request.resource.data.to != request.auth.uid
+        && request.resource.data.creadoEn == request.time
+        && request.resource.data.leido == false
+        && (
+          (
+            request.resource.data.tipo == 'like_publicacion'
+            && request.resource.data.publicacionId is string
+            && getAfter(
+              /databases/$(database)/documents/publicaciones/$(request.resource.data.publicacionId)
+            ).data.autorId == request.resource.data.to
+            && getAfter(
+              /databases/$(database)/documents/publicaciones/$(request.resource.data.publicacionId)/likes/$(request.auth.uid)
+            ).data.uid == request.auth.uid
+          )
+          || (
+            request.resource.data.tipo == 'respuesta_publicacion'
+            && request.resource.data.publicacionId is string
+            && request.resource.data.respuestaId is string
+            && get(
+              /databases/$(database)/documents/publicaciones/$(request.resource.data.publicacionId)
+            ).data.autorId == request.resource.data.to
+            && getAfter(
+              /databases/$(database)/documents/publicaciones/$(request.resource.data.publicacionId)/respuestas/$(request.resource.data.respuestaId)
+            ).data.autorId == request.auth.uid
+          )
+          || (
+            request.resource.data.tipo == 'reaccion_historia'
+            && request.resource.data.historiaId is string
+            && get(
+              /databases/$(database)/documents/historias/$(request.resource.data.historiaId)
+            ).data.autorId == request.resource.data.to
+            && getAfter(
+              /databases/$(database)/documents/historias/$(request.resource.data.historiaId)/reacciones/$(request.auth.uid)
+            ).data.uid == request.auth.uid
+          )
+          || (
+            request.resource.data.tipo == 'etiqueta_publicacion'
+            && request.resource.data.publicacionId is string
+            && getAfter(
+              /databases/$(database)/documents/publicaciones/$(request.resource.data.publicacionId)
+            ).data.autorId == request.auth.uid
+            && request.resource.data.to in getAfter(
+              /databases/$(database)/documents/publicaciones/$(request.resource.data.publicacionId)
+            ).data.etiquetados
+          )
+        );
+      allow update: if signedIn()
+        && resource.data.to == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['leido'])
+        && request.resource.data.leido == true;
+      allow delete: if false;
     }
   }
 }

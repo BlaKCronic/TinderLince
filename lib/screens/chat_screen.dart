@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/profile_interests.dart';
 import '../services/block_service.dart';
 import 'user_profile_screen.dart';
 
@@ -26,7 +27,6 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
-
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
@@ -34,8 +34,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   bool _isSending = false;
   String? _lastReadMessageId;
 
-  final String _currentUserId =
-      FirebaseAuth.instance.currentUser?.uid ?? '';
+  final String _currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
 
   // Colección de mensajes: mensajes/{matchId}/chats
   CollectionReference get _messagesRef => FirebaseFirestore.instance
@@ -58,8 +57,8 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           .collection('matches')
           .doc(widget.matchId)
           .set({
-        'lastSeen_$_currentUserId': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+            'lastSeen_$_currentUserId': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
     } catch (error) {
       debugPrint('No se pudo actualizar la lectura del chat: $error');
     }
@@ -91,28 +90,21 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       final matchRef = FirebaseFirestore.instance
           .collection('matches')
           .doc(widget.matchId);
-      batch.set(
-        matchRef,
-        {
-          'lastMessage': text,
-          'lastMessageTime': FieldValue.serverTimestamp(),
-          'lastMessageSender': _currentUserId,
-        },
-        SetOptions(merge: true),
-      );
+      batch.set(matchRef, {
+        'lastMessage': text,
+        'lastMessageTime': FieldValue.serverTimestamp(),
+        'lastMessageSender': _currentUserId,
+      }, SetOptions(merge: true));
 
       final msgDocRef = FirebaseFirestore.instance
           .collection('mensajes')
           .doc(widget.matchId);
       final sortedUsers = [_currentUserId, widget.otherUserId]..sort();
-      batch.set(
-          msgDocRef,
-          {
-            'mensaje': text,
-            'users': sortedUsers,
-            'updatedAt': FieldValue.serverTimestamp(),
-          },
-          SetOptions(merge: true));
+      batch.set(msgDocRef, {
+        'mensaje': text,
+        'users': sortedUsers,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
 
       await batch.commit();
       if (_textController.text.trim() == text) {
@@ -130,13 +122,16 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Error al enviar: $e'),
-          backgroundColor: Theme.of(context).colorScheme.primary,
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error al enviar: $e'),
+            backgroundColor: Theme.of(context).colorScheme.primary,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSending = false);
@@ -183,7 +178,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                 _optionTile(
                   icon: Icons.info_outline_rounded,
                   label: 'Ver detalles',
-                  subtitle: 'Edad, carrera, intereses',
+                  subtitle: 'Edad, carrera, intereses y pasatiempos',
                   onTap: () {
                     Navigator.pop(ctx);
                     _showUserDetails();
@@ -225,12 +220,13 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     required VoidCallback onTap,
     bool isDestructive = false,
   }) {
-    final color = isDestructive ? Theme.of(context).colorScheme.primary : Theme.of(context).textTheme.bodyMedium?.color;
+    final color = isDestructive
+        ? Theme.of(context).colorScheme.primary
+        : Theme.of(context).textTheme.bodyMedium?.color;
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding:
-            const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         child: Row(
           children: [
             Container(
@@ -238,7 +234,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
               height: 42,
               decoration: BoxDecoration(
                 color: isDestructive
-                    ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.12)
+                    ? Theme.of(
+                        context,
+                      ).colorScheme.primary.withValues(alpha: 0.12)
                     : Theme.of(context).cardColor.withValues(alpha: 0.06),
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -268,8 +266,13 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded,
-                color: Theme.of(context).textTheme.bodyMedium?.color?.withValues(alpha: 0.5), size: 20),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.color?.withValues(alpha: 0.5),
+              size: 20,
+            ),
           ],
         ),
       ),
@@ -281,14 +284,12 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
     Navigator.push(
       context,
       PageRouteBuilder(
-        pageBuilder: (_, a, b) =>
-            UserProfileScreen(userId: widget.otherUserId),
+        pageBuilder: (_, a, b) => UserProfileScreen(userId: widget.otherUserId),
         transitionsBuilder: (_, anim, _, child) => SlideTransition(
           position: Tween<Offset>(
             begin: const Offset(1, 0),
             end: Offset.zero,
-          ).animate(
-              CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+          ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
           child: child,
         ),
         transitionDuration: const Duration(milliseconds: 300),
@@ -331,15 +332,20 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
         currentUserId: _currentUserId,
         onReported: ({required bool bloqueado}) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(bloqueado
-                ? 'Reporte enviado y usuario bloqueado.'
-                : 'Reporte enviado. Gracias por ayudar a mantener la comunidad segura.'),
-            backgroundColor: Theme.of(context).colorScheme.tertiary,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12)),
-          ));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                bloqueado
+                    ? 'Reporte enviado y usuario bloqueado.'
+                    : 'Reporte enviado. Gracias por ayudar a mantener la comunidad segura.',
+              ),
+              backgroundColor: Theme.of(context).colorScheme.tertiary,
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          );
           // Si bloqueó, salimos del chat (el match ya no existe).
           if (bloqueado && Navigator.canPop(context)) {
             Navigator.pop(context);
@@ -361,7 +367,11 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           decoration: BoxDecoration(
             color: Theme.of(context).cardColor,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3)),
+            border: Border.all(
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.3),
+            ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -370,11 +380,16 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                 width: 60,
                 height: 60,
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.block_rounded,
-                    color: Theme.of(context).colorScheme.primary, size: 30),
+                child: Icon(
+                  Icons.block_rounded,
+                  color: Theme.of(context).colorScheme.primary,
+                  size: 30,
+                ),
               ),
               const SizedBox(height: 16),
               Text(
@@ -405,17 +420,25 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                       child: Container(
                         height: 48,
                         decoration: BoxDecoration(
-                          color: Theme.of(context).inputDecorationTheme.fillColor,
+                          color: Theme.of(
+                            context,
+                          ).inputDecorationTheme.fillColor,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.08)),
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
                         ),
                         child: Center(
-                          child: Text('Cancelar',
-                              style: TextStyle(
-                                  color: Theme.of(context).textTheme.bodyMedium?.color,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600)),
+                          child: Text(
+                            'Cancelar',
+                            style: TextStyle(
+                              color: Theme.of(
+                                context,
+                              ).textTheme.bodyMedium?.color,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -432,22 +455,31 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                         height: 48,
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
-                              colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary]),
+                            colors: [
+                              Theme.of(context).colorScheme.primary,
+                              Theme.of(context).colorScheme.secondary,
+                            ],
+                          ),
                           borderRadius: BorderRadius.circular(12),
                           boxShadow: [
                             BoxShadow(
-                              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.primary.withValues(alpha: 0.35),
                               blurRadius: 12,
                               offset: const Offset(0, 4),
                             ),
                           ],
                         ),
                         child: const Center(
-                          child: Text('Bloquear',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700)),
+                          child: Text(
+                            'Bloquear',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -467,7 +499,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       barrierDismissible: false,
       builder: (_) => Center(
         child: CircularProgressIndicator(
-          valueColor: AlwaysStoppedAnimation(Theme.of(context).colorScheme.primary),
+          valueColor: AlwaysStoppedAnimation(
+            Theme.of(context).colorScheme.primary,
+          ),
         ),
       ),
     );
@@ -482,21 +516,27 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 
     if (ok) {
       Navigator.pop(context); // sale del chat
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Has bloqueado a ${widget.otherUserName}'),
-        backgroundColor: Theme.of(context).colorScheme.tertiary,
-        behavior: SnackBarBehavior.floating,
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Has bloqueado a ${widget.otherUserName}'),
+          backgroundColor: Theme.of(context).colorScheme.tertiary,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: const Text('No se pudo bloquear. Intenta de nuevo.'),
-        backgroundColor: Theme.of(context).colorScheme.primary,
-        behavior: SnackBarBehavior.floating,
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('No se pudo bloquear. Intenta de nuevo.'),
+          backgroundColor: Theme.of(context).colorScheme.primary,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
     }
   }
 
@@ -523,8 +563,11 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       elevation: 0,
       systemOverlayStyle: SystemUiOverlayStyle.light,
       leading: IconButton(
-        icon: Icon(Icons.arrow_back_ios_new_rounded,
-            color: Theme.of(context).inputDecorationTheme.iconColor, size: 20),
+        icon: Icon(
+          Icons.arrow_back_ios_new_rounded,
+          color: Theme.of(context).inputDecorationTheme.iconColor,
+          size: 20,
+        ),
         onPressed: () => Navigator.pop(context),
       ),
       title: GestureDetector(
@@ -537,14 +580,18 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: LinearGradient(
-                  colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
+                  colors: [
+                    Theme.of(context).colorScheme.primary,
+                    Theme.of(context).colorScheme.secondary,
+                  ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
               ),
               padding: const EdgeInsets.all(2),
               child: ClipOval(
-                child: widget.otherUserPhoto != null &&
+                child:
+                    widget.otherUserPhoto != null &&
                         widget.otherUserPhoto!.isNotEmpty
                     ? Image.network(
                         widget.otherUserPhoto!,
@@ -570,7 +617,10 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                   ),
                   ShaderMask(
                     shaderCallback: (b) => LinearGradient(
-                      colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
+                      colors: [
+                        Theme.of(context).colorScheme.primary,
+                        Theme.of(context).colorScheme.secondary,
+                      ],
                     ).createShader(b),
                     child: Text(
                       '❤ Match',
@@ -589,7 +639,10 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
       ),
       actions: [
         IconButton(
-          icon: Icon(Icons.more_vert_rounded, color: Theme.of(context).textTheme.bodyMedium?.color),
+          icon: Icon(
+            Icons.more_vert_rounded,
+            color: Theme.of(context).textTheme.bodyMedium?.color,
+          ),
           onPressed: _showOptionsMenu,
           tooltip: 'Opciones',
         ),
@@ -624,14 +677,14 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
 
   Widget _buildMessagesList() {
     return StreamBuilder<QuerySnapshot>(
-      stream: _messagesRef
-          .orderBy('timestamp', descending: false)
-          .snapshots(),
+      stream: _messagesRef.orderBy('timestamp', descending: false).snapshots(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Center(
             child: CircularProgressIndicator(
-              valueColor: AlwaysStoppedAnimation(Theme.of(context).colorScheme.primary),
+              valueColor: AlwaysStoppedAnimation(
+                Theme.of(context).colorScheme.primary,
+              ),
               strokeWidth: 2,
             ),
           );
@@ -675,13 +728,13 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
           itemBuilder: (context, index) {
             final data = docs[index].data() as Map<String, dynamic>;
             final isMe = data['senderId'] == _currentUserId;
-            final isFirst = index == 0 ||
-                (docs[index - 1].data()
-                        as Map<String, dynamic>)['senderId'] !=
+            final isFirst =
+                index == 0 ||
+                (docs[index - 1].data() as Map<String, dynamic>)['senderId'] !=
                     data['senderId'];
-            final isLast = index == docs.length - 1 ||
-                (docs[index + 1].data()
-                        as Map<String, dynamic>)['senderId'] !=
+            final isLast =
+                index == docs.length - 1 ||
+                (docs[index + 1].data() as Map<String, dynamic>)['senderId'] !=
                     data['senderId'];
 
             return _MessageBubble(
@@ -710,14 +763,21 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
-                    Theme.of(context).colorScheme.secondary.withValues(alpha: 0.1)
+                    Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.15),
+                    Theme.of(
+                      context,
+                    ).colorScheme.secondary.withValues(alpha: 0.1),
                   ],
                 ),
                 shape: BoxShape.circle,
               ),
-              child: Icon(Icons.favorite_rounded,
-                  color: Theme.of(context).colorScheme.primary, size: 40),
+              child: Icon(
+                Icons.favorite_rounded,
+                color: Theme.of(context).colorScheme.primary,
+                size: 40,
+              ),
             ),
             const SizedBox(height: 20),
             Text(
@@ -774,7 +834,9 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                     borderRadius: BorderRadius.circular(24),
                     border: Border.all(
                       color: _focusNode.hasFocus
-                          ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.5)
+                          ? Theme.of(
+                              context,
+                            ).colorScheme.primary.withValues(alpha: 0.5)
                           : Colors.white.withValues(alpha: 0.08),
                     ),
                   ),
@@ -800,8 +862,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                               fontSize: 15,
                             ),
                             border: InputBorder.none,
-                            contentPadding:
-                                EdgeInsets.symmetric(vertical: 12),
+                            contentPadding: EdgeInsets.symmetric(vertical: 12),
                           ),
                           onSubmitted: (_) => _sendMessage(),
                         ),
@@ -828,20 +889,27 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                   decoration: BoxDecoration(
                     gradient: hasText
                         ? LinearGradient(
-                            colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
+                            colors: [
+                              Theme.of(context).colorScheme.primary,
+                              Theme.of(context).colorScheme.secondary,
+                            ],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           )
                         : null,
-                    color: hasText ? null : Theme.of(context).inputDecorationTheme.fillColor,
+                    color: hasText
+                        ? null
+                        : Theme.of(context).inputDecorationTheme.fillColor,
                     shape: BoxShape.circle,
                     boxShadow: hasText
                         ? [
                             BoxShadow(
-                              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.4),
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.primary.withValues(alpha: 0.4),
                               blurRadius: 12,
                               offset: const Offset(0, 4),
-                            )
+                            ),
                           ]
                         : [],
                   ),
@@ -852,8 +920,7 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                             height: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              valueColor:
-                                  AlwaysStoppedAnimation(Colors.white),
+                              valueColor: AlwaysStoppedAnimation(Colors.white),
                             ),
                           ),
                         )
@@ -861,7 +928,10 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
                           Icons.send_rounded,
                           color: hasText
                               ? Colors.white
-                              : Theme.of(context).inputDecorationTheme.hintStyle?.color ?? const Color(0xFF555555),
+                              : Theme.of(
+                                      context,
+                                    ).inputDecorationTheme.hintStyle?.color ??
+                                    const Color(0xFF555555),
                           size: 20,
                         ),
                 ),
@@ -882,17 +952,13 @@ class _UserDetailsSheet extends StatefulWidget {
   final String userId;
   final VoidCallback onOpenProfile;
 
-  const _UserDetailsSheet({
-    required this.userId,
-    required this.onOpenProfile,
-  });
+  const _UserDetailsSheet({required this.userId, required this.onOpenProfile});
 
   @override
   State<_UserDetailsSheet> createState() => _UserDetailsSheetState();
 }
 
 class _UserDetailsSheetState extends State<_UserDetailsSheet> {
-
   Map<String, dynamic>? _userData;
   Map<String, String> _catalogoIntereses = {};
   bool _loading = true;
@@ -966,7 +1032,9 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
             child: Padding(
               padding: EdgeInsets.all(40),
               child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation(Theme.of(context).colorScheme.primary),
+                valueColor: AlwaysStoppedAnimation(
+                  Theme.of(context).colorScheme.primary,
+                ),
                 strokeWidth: 2,
               ),
             ),
@@ -979,7 +1047,9 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
               padding: EdgeInsets.all(40),
               child: Text(
                 'No se pudo cargar la información',
-                style: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color),
+                style: TextStyle(
+                  color: Theme.of(context).textTheme.bodyMedium?.color,
+                ),
               ),
             ),
           );
@@ -988,22 +1058,20 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
         final nombre = _nombreCompleto(_userData!);
         final foto = _foto(_userData!);
         final edad = _userData!['edad']?.toString().trim() ?? '';
-        final carrera =
-            (_userData!['carrera'] as String?)?.trim() ?? '';
-        final bio =
-            (_userData!['biografia'] as String?)?.trim() ?? '';
+        final carrera = (_userData!['carrera'] as String?)?.trim() ?? '';
+        final bio = (_userData!['biografia'] as String?)?.trim() ?? '';
         final generoRaw = _userData!['genero'];
         final generoKey = generoRaw is String
             ? generoRaw
             : (generoRaw is List && generoRaw.isNotEmpty
-                ? generoRaw.first.toString()
-                : '');
+                  ? generoRaw.first.toString()
+                  : '');
         final generoLabel = _generoLabels[generoKey] ?? '';
 
-        final interesIds = List<String>.from(_userData!['intereses'] ?? []);
-        final interesNombres = interesIds
-            .map((id) => _catalogoIntereses[id] ?? id)
-            .toList();
+        final interesNombres = profileInterestsFrom(
+          _userData!,
+          legacyInterestNames: _catalogoIntereses,
+        );
 
         return ListView(
           controller: scrollController,
@@ -1033,13 +1101,18 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: LinearGradient(
-                      colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
+                      colors: [
+                        Theme.of(context).colorScheme.primary,
+                        Theme.of(context).colorScheme.secondary,
+                      ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.primary.withValues(alpha: 0.35),
                         blurRadius: 16,
                       ),
                     ],
@@ -1050,8 +1123,7 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
                         ? Image.network(
                             foto,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                _nameFallback(nombre),
+                            errorBuilder: (_, _, _) => _nameFallback(nombre),
                           )
                         : _nameFallback(nombre),
                   ),
@@ -1072,7 +1144,10 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
                       const SizedBox(height: 4),
                       ShaderMask(
                         shaderCallback: (b) => LinearGradient(
-                          colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
+                          colors: [
+                            Theme.of(context).colorScheme.primary,
+                            Theme.of(context).colorScheme.secondary,
+                          ],
                         ).createShader(b),
                         child: const Text(
                           'DETALLES',
@@ -1118,7 +1193,9 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
                 decoration: BoxDecoration(
                   color: Theme.of(context).cardColor,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.06),
+                  ),
                 ),
                 child: Text(
                   bio,
@@ -1132,14 +1209,15 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
               const SizedBox(height: 20),
             ],
             if (interesNombres.isNotEmpty) ...[
-              _sectionTitle('Intereses', Icons.favorite_border_rounded),
+              _sectionTitle(
+                'Intereses y pasatiempos',
+                Icons.favorite_border_rounded,
+              ),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: interesNombres
-                    .map((i) => _interesChip(i))
-                    .toList(),
+                children: interesNombres.map((i) => _interesChip(i)).toList(),
               ),
               const SizedBox(height: 24),
             ] else ...[
@@ -1185,10 +1263,16 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(icon, color: Theme.of(context).colorScheme.primary, size: 18),
+            child: Icon(
+              icon,
+              color: Theme.of(context).colorScheme.primary,
+              size: 18,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1245,7 +1329,9 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3)),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
+        ),
       ),
       child: Text(
         label,
@@ -1269,12 +1355,18 @@ class _UserDetailsSheetState extends State<_UserDetailsSheet> {
         width: double.infinity,
         height: 52,
         decoration: BoxDecoration(
-          gradient:
-              LinearGradient(colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary]),
+          gradient: LinearGradient(
+            colors: [
+              Theme.of(context).colorScheme.primary,
+              Theme.of(context).colorScheme.secondary,
+            ],
+          ),
           borderRadius: BorderRadius.circular(14),
           boxShadow: [
             BoxShadow(
-              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.35),
               blurRadius: 16,
               offset: const Offset(0, 5),
             ),
@@ -1325,13 +1417,32 @@ class _ReportSheet extends StatefulWidget {
 }
 
 class _ReportSheetState extends State<_ReportSheet> {
-
   static const _motivos = [
-    {'key': 'contenido_inapropiado', 'label': 'Contenido inapropiado', 'icon': Icons.block_rounded},
-    {'key': 'acoso', 'label': 'Acoso o amenazas', 'icon': Icons.warning_amber_rounded},
-    {'key': 'spam', 'label': 'Spam o publicidad', 'icon': Icons.campaign_outlined},
-    {'key': 'perfil_falso', 'label': 'Perfil falso', 'icon': Icons.person_off_outlined},
-    {'key': 'menor_edad', 'label': 'Menor de edad', 'icon': Icons.shield_outlined},
+    {
+      'key': 'contenido_inapropiado',
+      'label': 'Contenido inapropiado',
+      'icon': Icons.block_rounded,
+    },
+    {
+      'key': 'acoso',
+      'label': 'Acoso o amenazas',
+      'icon': Icons.warning_amber_rounded,
+    },
+    {
+      'key': 'spam',
+      'label': 'Spam o publicidad',
+      'icon': Icons.campaign_outlined,
+    },
+    {
+      'key': 'perfil_falso',
+      'label': 'Perfil falso',
+      'icon': Icons.person_off_outlined,
+    },
+    {
+      'key': 'menor_edad',
+      'label': 'Menor de edad',
+      'icon': Icons.shield_outlined,
+    },
     {'key': 'otro', 'label': 'Otro motivo', 'icon': Icons.more_horiz_rounded},
   ];
 
@@ -1351,10 +1462,12 @@ class _ReportSheetState extends State<_ReportSheet> {
     setState(() => _enviando = true);
 
     try {
-      final motivoLabel = _motivos.firstWhere(
-        (m) => m['key'] == _motivoSeleccionado,
-        orElse: () => {'label': _motivoSeleccionado!},
-      )['label'] as String;
+      final motivoLabel =
+          _motivos.firstWhere(
+                (m) => m['key'] == _motivoSeleccionado,
+                orElse: () => {'label': _motivoSeleccionado!},
+              )['label']
+              as String;
 
       await FirebaseFirestore.instance.collection('reportes').add({
         'reportador_id': widget.currentUserId,
@@ -1381,13 +1494,16 @@ class _ReportSheetState extends State<_ReportSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _enviando = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Error al enviar reporte: $e'),
-        backgroundColor: Theme.of(context).colorScheme.primary,
-        behavior: SnackBarBehavior.floating,
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error al enviar reporte: $e'),
+          backgroundColor: Theme.of(context).colorScheme.primary,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
     }
   }
 
@@ -1398,7 +1514,8 @@ class _ReportSheetState extends State<_ReportSheet> {
         left: 20,
         right: 20,
         top: 12,
-        bottom: MediaQuery.of(context).viewInsets.bottom +
+        bottom:
+            MediaQuery.of(context).viewInsets.bottom +
             MediaQuery.of(context).padding.bottom +
             20,
       ),
@@ -1423,11 +1540,16 @@ class _ReportSheetState extends State<_ReportSheet> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(Icons.flag_rounded,
-                      color: Theme.of(context).colorScheme.primary, size: 22),
+                  child: Icon(
+                    Icons.flag_rounded,
+                    color: Theme.of(context).colorScheme.primary,
+                    size: 22,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -1446,7 +1568,9 @@ class _ReportSheetState extends State<_ReportSheet> {
                       Text(
                         'Estás reportando a ${widget.reportadoNombre}',
                         style: TextStyle(
-                            color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 12),
+                          color: Theme.of(context).textTheme.bodyMedium?.color,
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
@@ -1469,15 +1593,18 @@ class _ReportSheetState extends State<_ReportSheet> {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: GestureDetector(
-                  onTap: () =>
-                      setState(() => _motivoSeleccionado = key),
+                  onTap: () => setState(() => _motivoSeleccionado = key),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
                     decoration: BoxDecoration(
                       color: selected
-                          ? Theme.of(context).colorScheme.primary .withValues(alpha: 0.1)
+                          ? Theme.of(
+                              context,
+                            ).colorScheme.primary.withValues(alpha: 0.1)
                           : Theme.of(context).cardColor,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
@@ -1491,7 +1618,9 @@ class _ReportSheetState extends State<_ReportSheet> {
                       children: [
                         Icon(
                           m['icon'] as IconData,
-                          color: selected ? Theme.of(context).colorScheme.primary : Theme.of(context).textTheme.bodyMedium?.color,
+                          color: selected
+                              ? Theme.of(context).colorScheme.primary
+                              : Theme.of(context).textTheme.bodyMedium?.color,
                           size: 18,
                         ),
                         const SizedBox(width: 12),
@@ -1501,7 +1630,9 @@ class _ReportSheetState extends State<_ReportSheet> {
                             style: TextStyle(
                               color: selected
                                   ? Theme.of(context).textTheme.bodyLarge?.color
-                                  : Theme.of(context).textTheme.bodyMedium?.color,
+                                  : Theme.of(
+                                      context,
+                                    ).textTheme.bodyMedium?.color,
                               fontSize: 14,
                               fontWeight: selected
                                   ? FontWeight.w600
@@ -1510,8 +1641,11 @@ class _ReportSheetState extends State<_ReportSheet> {
                           ),
                         ),
                         if (selected)
-                          Icon(Icons.check_circle_rounded,
-                              color: Theme.of(context).colorScheme.primary, size: 20),
+                          Icon(
+                            Icons.check_circle_rounded,
+                            color: Theme.of(context).colorScheme.primary,
+                            size: 20,
+                          ),
                       ],
                     ),
                   ),
@@ -1533,16 +1667,24 @@ class _ReportSheetState extends State<_ReportSheet> {
               maxLines: 3,
               maxLength: 300,
               style: TextStyle(
-                  color: Theme.of(context).textTheme.bodyLarge?.color, fontSize: 14),
+                color: Theme.of(context).textTheme.bodyLarge?.color,
+                fontSize: 14,
+              ),
               decoration: InputDecoration(
                 hintText: 'Cuéntanos más detalles...',
-                hintStyle:
-                    const TextStyle(color: Color(0xFF555555), fontSize: 14),
+                hintStyle: const TextStyle(
+                  color: Color(0xFF555555),
+                  fontSize: 14,
+                ),
                 filled: true,
                 fillColor: Theme.of(context).cardColor,
-                counterStyle: TextStyle(color: Theme.of(context).textTheme.bodyMedium?.color),
+                counterStyle: TextStyle(
+                  color: Theme.of(context).textTheme.bodyMedium?.color,
+                ),
                 contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14, vertical: 12),
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
@@ -1550,12 +1692,15 @@ class _ReportSheetState extends State<_ReportSheet> {
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.06)),
+                    color: Colors.white.withValues(alpha: 0.06),
+                  ),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide:
-                      BorderSide(color: Theme.of(context).colorScheme.primary, width: 1.5),
+                  borderSide: BorderSide(
+                    color: Theme.of(context).colorScheme.primary,
+                    width: 1.5,
+                  ),
                 ),
               ),
             ),
@@ -1564,20 +1709,25 @@ class _ReportSheetState extends State<_ReportSheet> {
 
             // ── Toggle: bloquear también después de reportar ──────────
             GestureDetector(
-              onTap: () =>
-                  setState(() => _bloquearTambien = !_bloquearTambien),
+              onTap: () => setState(() => _bloquearTambien = !_bloquearTambien),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(
-                    horizontal: 14, vertical: 12),
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 decoration: BoxDecoration(
                   color: _bloquearTambien
-                      ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.08)
+                      ? Theme.of(
+                          context,
+                        ).colorScheme.primary.withValues(alpha: 0.08)
                       : Theme.of(context).cardColor,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: _bloquearTambien
-                        ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.4)
+                        ? Theme.of(
+                            context,
+                          ).colorScheme.primary.withValues(alpha: 0.4)
                         : Colors.white.withValues(alpha: 0.06),
                   ),
                 ),
@@ -1590,7 +1740,11 @@ class _ReportSheetState extends State<_ReportSheet> {
                       decoration: BoxDecoration(
                         gradient: _bloquearTambien
                             ? LinearGradient(
-                                colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary])
+                                colors: [
+                                  Theme.of(context).colorScheme.primary,
+                                  Theme.of(context).colorScheme.secondary,
+                                ],
+                              )
                             : null,
                         color: _bloquearTambien
                             ? null
@@ -1604,8 +1758,11 @@ class _ReportSheetState extends State<_ReportSheet> {
                         ),
                       ),
                       child: _bloquearTambien
-                          ? const Icon(Icons.check_rounded,
-                              size: 14, color: Colors.white)
+                          ? const Icon(
+                              Icons.check_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            )
                           : null,
                     ),
                     const SizedBox(width: 12),
@@ -1627,7 +1784,11 @@ class _ReportSheetState extends State<_ReportSheet> {
                           Text(
                             'Se eliminará el match y la conversación.',
                             style: TextStyle(
-                                color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 11),
+                              color: Theme.of(
+                                context,
+                              ).textTheme.bodyMedium?.color,
+                              fontSize: 11,
+                            ),
                           ),
                         ],
                       ),
@@ -1644,9 +1805,7 @@ class _ReportSheetState extends State<_ReportSheet> {
               children: [
                 Expanded(
                   child: GestureDetector(
-                    onTap: _enviando
-                        ? null
-                        : () => Navigator.pop(context),
+                    onTap: _enviando ? null : () => Navigator.pop(context),
                     child: Container(
                       height: 52,
                       decoration: BoxDecoration(
@@ -1660,7 +1819,9 @@ class _ReportSheetState extends State<_ReportSheet> {
                         child: Text(
                           'Cancelar',
                           style: TextStyle(
-                            color: Theme.of(context).textTheme.bodyMedium?.color,
+                            color: Theme.of(
+                              context,
+                            ).textTheme.bodyMedium?.color,
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1683,7 +1844,11 @@ class _ReportSheetState extends State<_ReportSheet> {
                         gradient: _motivoSeleccionado == null
                             ? null
                             : LinearGradient(
-                                colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary]),
+                                colors: [
+                                  Theme.of(context).colorScheme.primary,
+                                  Theme.of(context).colorScheme.secondary,
+                                ],
+                              ),
                         color: _motivoSeleccionado == null
                             ? const Color(0xFF2A2A2A)
                             : null,
@@ -1692,7 +1857,9 @@ class _ReportSheetState extends State<_ReportSheet> {
                             ? []
                             : [
                                 BoxShadow(
-                                  color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.primary.withValues(alpha: 0.35),
                                   blurRadius: 14,
                                   offset: const Offset(0, 5),
                                 ),
@@ -1706,7 +1873,8 @@ class _ReportSheetState extends State<_ReportSheet> {
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2.5,
                                   valueColor: AlwaysStoppedAnimation(
-                                      Colors.white),
+                                    Colors.white,
+                                  ),
                                 ),
                               )
                             : Text(
@@ -1715,7 +1883,9 @@ class _ReportSheetState extends State<_ReportSheet> {
                                     : 'Enviar reporte',
                                 style: TextStyle(
                                   color: _motivoSeleccionado == null
-                                      ? Theme.of(context).textTheme.bodyMedium?.color
+                                      ? Theme.of(
+                                          context,
+                                        ).textTheme.bodyMedium?.color
                                       : Colors.white,
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
@@ -1777,13 +1947,11 @@ class _MessageBubble extends StatelessWidget {
     );
 
     return Padding(
-      padding: EdgeInsets.only(
-        top: isFirst ? 8 : 2,
-        bottom: isLast ? 4 : 2,
-      ),
+      padding: EdgeInsets.only(top: isFirst ? 8 : 2, bottom: isLast ? 4 : 2),
       child: Row(
-        mainAxisAlignment:
-            isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+        mainAxisAlignment: isMe
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!isMe) const SizedBox(width: 4),
@@ -1792,8 +1960,7 @@ class _MessageBubble extends StatelessWidget {
               constraints: BoxConstraints(
                 maxWidth: MediaQuery.of(context).size.width * 0.72,
               ),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: isMe
                   ? BoxDecoration(
                       gradient: const LinearGradient(
@@ -1814,7 +1981,8 @@ class _MessageBubble extends StatelessWidget {
                       color: _surface,
                       borderRadius: radius,
                       border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.06)),
+                        color: Colors.white.withValues(alpha: 0.06),
+                      ),
                     ),
               child: Column(
                 crossAxisAlignment: isMe

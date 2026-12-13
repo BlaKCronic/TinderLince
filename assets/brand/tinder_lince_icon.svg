@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ember" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#421747"/>
+      <stop offset=".48" stop-color="#A6204A"/>
+      <stop offset="1" stop-color="#FF843D"/>
+    </linearGradient>
+    <radialGradient id="halo" cx=".68" cy=".46" r=".7">
+      <stop offset="0" stop-color="#FFC36F" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#FF743D" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="porcelain" x1=".2" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#FFF9F0"/>
+      <stop offset=".56" stop-color="#FFF0DF"/>
+      <stop offset="1" stop-color="#FFD5A7"/>
+    </linearGradient>
+    <linearGradient id="glint" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#ember)"/>
+  <rect width="1024" height="1024" fill="url(#halo)"/>
+  <g transform="translate(-16 55)">
+  <path
+    d="M520 154
+       C485 242 432 296 378 356
+       C316 425 280 497 297 579
+       C316 675 398 740 502 756
+       C594 770 686 727 730 657
+       C779 579 760 491 716 423
+       C687 379 650 345 635 300
+       C623 264 628 225 643 184
+       C591 219 558 270 542 328
+       C545 258 546 205 520 154 Z
+       M522 442
+       C490 490 465 529 467 566
+       C470 609 489 639 522 664
+       C555 638 576 608 577 569
+       C578 528 548 485 522 442 Z"
+    fill="url(#porcelain)"
+    fill-rule="evenodd"/>
+  <path
+    d="M518 188 C475 276 417 321 361 397 C320 452 301 504 312 555"
+    fill="none"
+    stroke="url(#glint)"
+    stroke-linecap="round"
+    stroke-width="18"/>
+  <path
+    d="M660 380 C708 438 736 500 719 566 C709 613 682 654 643 680"
+    fill="none"
+    stroke="#FFF0D7"
+    stroke-linecap="round"
+    stroke-opacity=".42"
+    stroke-width="12"/>
+  </g>
+</svg>

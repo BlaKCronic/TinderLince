@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../data/profile_interests.dart';
+import '../widgets/profile_publications_tabs.dart';
+
 /// Vista de perfil de solo lectura para ver el perfil de otra persona
 /// (desde el chat o desde los detalles del match).
 class UserProfileScreen extends StatefulWidget {
@@ -12,9 +15,7 @@ class UserProfileScreen extends StatefulWidget {
   State<UserProfileScreen> createState() => _UserProfileScreenState();
 }
 
-class _UserProfileScreenState extends State<UserProfileScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _UserProfileScreenState extends State<UserProfileScreen> {
   Map<String, dynamic>? _userData;
   Map<String, String> _catalogoIntereses = {};
   bool _isLoading = true;
@@ -30,14 +31,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
     _loadProfile();
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
   }
 
   Future<void> _loadProfile() async {
@@ -104,10 +98,10 @@ class _UserProfileScreenState extends State<UserProfileScreen>
   String? get _fotoPerfil => _userData?['foto_perfil'];
   List<String> get _fotos => List<String>.from(_userData?['fotos'] ?? []);
 
-  List<String> get _interesesNombres {
-    final ids = List<String>.from(_userData?['intereses'] ?? []);
-    return ids.map((id) => _catalogoIntereses[id] ?? id).toList();
-  }
+  List<String> get _interesesNombres => profileInterestsFrom(
+    _userData ?? const {},
+    legacyInterestNames: _catalogoIntereses,
+  );
 
   String get _edadDisplay {
     final e = _userData?['edad'];
@@ -132,15 +126,17 @@ class _UserProfileScreenState extends State<UserProfileScreen>
       body: _isLoading
           ? _buildLoading()
           : _errorMessage != null
-              ? _buildError()
-              : _buildContent(),
+          ? _buildError()
+          : _buildContent(),
     );
   }
 
   Widget _buildLoading() {
     return Center(
       child: CircularProgressIndicator(
-        valueColor: AlwaysStoppedAnimation(Theme.of(context).colorScheme.primary),
+        valueColor: AlwaysStoppedAnimation(
+          Theme.of(context).colorScheme.primary,
+        ),
       ),
     );
   }
@@ -157,13 +153,20 @@ class _UserProfileScreenState extends State<UserProfileScreen>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.error_outline_rounded,
-                        color: Theme.of(context).colorScheme.primary, size: 56),
+                    Icon(
+                      Icons.error_outline_rounded,
+                      color: Theme.of(context).colorScheme.primary,
+                      size: 56,
+                    ),
                     const SizedBox(height: 16),
-                    Text(_errorMessage!,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            color: Theme.of(context).textTheme.bodyMedium?.color, fontSize: 15)),
+                    Text(
+                      _errorMessage!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Theme.of(context).textTheme.bodyMedium?.color,
+                        fontSize: 15,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -188,8 +191,12 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               const SizedBox(height: 12),
               if (_interesesNombres.isNotEmpty) _buildIntereses(),
               const SizedBox(height: 12),
-              _buildTabBar(),
-              _buildTabContent(),
+              ProfilePublicationsTabs(
+                userId: widget.userId,
+                displayName: _nombreCompleto,
+                profileImageUrl: _fotoPerfil,
+                legacyPhotos: _fotos,
+              ),
               const SizedBox(height: 32),
             ],
           ),
@@ -204,8 +211,11 @@ class _UserProfileScreenState extends State<UserProfileScreen>
       child: Row(
         children: [
           IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                color: Colors.white, size: 20),
+            icon: const Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
             onPressed: () => Navigator.pop(context),
           ),
         ],
@@ -228,8 +238,11 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               color: Colors.black.withValues(alpha: 0.5),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.arrow_back_ios_new_rounded,
-                color: Colors.white, size: 18),
+            child: const Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: Colors.white,
+              size: 18,
+            ),
           ),
         ),
       ),
@@ -246,7 +259,10 @@ class _UserProfileScreenState extends State<UserProfileScreen>
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Theme.of(context).colorScheme.primary.withValues(alpha: 0.15), Theme.of(context).scaffoldBackgroundColor],
+          colors: [
+            Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
+            Theme.of(context).scaffoldBackgroundColor,
+          ],
         ),
       ),
       child: SafeArea(
@@ -265,13 +281,24 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               ),
             ),
             const SizedBox(height: 4),
+            if ((_userData?['username'] as String?)?.isNotEmpty ?? false)
+              Text(
+                '@${_userData!['username']}',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
             if (_carrera.isNotEmpty)
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                      colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary]),
+                    colors: [
+                      Theme.of(context).colorScheme.primary,
+                      Theme.of(context).colorScheme.secondary,
+                    ],
+                  ),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
@@ -297,7 +324,10 @@ class _UserProfileScreenState extends State<UserProfileScreen>
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: LinearGradient(
-          colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
+          colors: [
+            Theme.of(context).colorScheme.primary,
+            Theme.of(context).colorScheme.secondary,
+          ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -321,7 +351,9 @@ class _UserProfileScreenState extends State<UserProfileScreen>
                         color: Theme.of(context).cardColor,
                         child: Center(
                           child: CircularProgressIndicator(
-                            valueColor: AlwaysStoppedAnimation(Theme.of(context).colorScheme.primary),
+                            valueColor: AlwaysStoppedAnimation(
+                              Theme.of(context).colorScheme.primary,
+                            ),
                             strokeWidth: 2,
                           ),
                         ),
@@ -336,8 +368,11 @@ class _UserProfileScreenState extends State<UserProfileScreen>
   Widget _defaultAvatar() {
     return Container(
       color: Theme.of(context).cardColor,
-      child: const Icon(Icons.person_rounded,
-          color: Color(0xFF444444), size: 52),
+      child: const Icon(
+        Icons.person_rounded,
+        color: Color(0xFF444444),
+        size: 52,
+      ),
     );
   }
 
@@ -357,9 +392,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
-        children: chips
-            .expand((c) => [c, const SizedBox(width: 10)])
-            .toList()
+        children: chips.expand((c) => [c, const SizedBox(width: 10)]).toList()
           ..removeLast(),
       ),
     );
@@ -383,9 +416,10 @@ class _UserProfileScreenState extends State<UserProfileScreen>
           Text(
             label,
             style: TextStyle(
-                color: Theme.of(context).colorScheme.primary,
-                fontSize: 13,
-                fontWeight: FontWeight.w500),
+              color: Theme.of(context).colorScheme.primary,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
@@ -416,7 +450,10 @@ class _UserProfileScreenState extends State<UserProfileScreen>
           children: [
             ShaderMask(
               shaderCallback: (b) => LinearGradient(
-                colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary],
+                colors: [
+                  Theme.of(context).colorScheme.primary,
+                  Theme.of(context).colorScheme.secondary,
+                ],
               ).createShader(b),
               child: Text(
                 'BIOGRAFÍA',
@@ -434,7 +471,7 @@ class _UserProfileScreenState extends State<UserProfileScreen>
               style: TextStyle(
                 color: bioEmpty
                     ? Theme.of(context).textTheme.bodyMedium?.color
-                    : const Color(0xFFDDDDDD),
+                    : Theme.of(context).textTheme.bodyLarge?.color,
                 fontSize: 14,
                 height: 1.6,
                 fontStyle: bioEmpty ? FontStyle.italic : FontStyle.normal,
@@ -447,162 +484,39 @@ class _UserProfileScreenState extends State<UserProfileScreen>
   }
 
   Widget _buildIntereses() {
-    return SizedBox(
-      height: 36,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: _interesesNombres.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, i) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3)),
-          ),
-          child: Text(
-            _interesesNombres[i],
-            style: TextStyle(
-                color: Theme.of(context).colorScheme.primary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTabBar() {
+    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Theme.of(context).cardColor,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: TabBar(
-          controller: _tabController,
-          indicator: BoxDecoration(
-            gradient: LinearGradient(colors: [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.secondary]),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          indicatorSize: TabBarIndicatorSize.tab,
-          dividerColor: Colors.transparent,
-          labelColor: Colors.white,
-          unselectedLabelColor: Theme.of(context).textTheme.bodyMedium?.color,
-          labelStyle: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              letterSpacing: 0.3),
-          tabs: const [
-            Tab(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.grid_view_rounded, size: 16),
-                  SizedBox(width: 6),
-                  Text('FOTOS'),
-                ],
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Intereses y pasatiempos',
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
-            ),
-            Tab(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.play_circle_outline_rounded, size: 16),
-                  SizedBox(width: 6),
-                  Text('REELS'),
-                ],
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _interesesNombres
+                    .map(
+                      (interest) => Chip(
+                        avatar: Icon(
+                          Icons.favorite_outline,
+                          size: 16,
+                          color: colors.primary,
+                        ),
+                        label: Text(interest),
+                      ),
+                    )
+                    .toList(),
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTabContent() {
-    return AnimatedBuilder(
-      animation: _tabController,
-      builder: (_, _) => _tabController.index == 0
-          ? _buildFotosGrid()
-          : _buildEmptyTab(
-              icon: Icons.videocam_outlined,
-              message: 'Sin reels',
-              sub: 'Esta persona aún no ha compartido reels',
-            ),
-    );
-  }
-
-  Widget _buildFotosGrid() {
-    if (_fotos.isEmpty) {
-      return _buildEmptyTab(
-        icon: Icons.photo_library_outlined,
-        message: 'Sin fotos',
-        sub: 'Esta persona aún no ha agregado más fotos',
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          crossAxisSpacing: 6,
-          mainAxisSpacing: 6,
-        ),
-        itemCount: _fotos.length,
-        itemBuilder: (_, i) => _buildFotoItem(_fotos[i]),
-      ),
-    );
-  }
-
-  Widget _buildFotoItem(String url) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 8),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Image.network(
-          url,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => Container(
-            color: Theme.of(context).cardColor,
-            child: const Icon(Icons.broken_image_outlined,
-                color: Color(0xFF444444), size: 28),
+            ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildEmptyTab(
-      {required IconData icon,
-      required String message,
-      required String sub}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 44, horizontal: 32),
-      child: Column(
-        children: [
-          Icon(icon, color: const Color(0xFF333333), size: 52),
-          const SizedBox(height: 12),
-          Text(message,
-              style: const TextStyle(
-                  color: Color(0xFF555555),
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600)),
-          const SizedBox(height: 6),
-          Text(sub,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                  color: Color(0xFF3A3A3A), fontSize: 12, height: 1.5)),
-        ],
       ),
     );
   }
